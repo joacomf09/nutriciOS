@@ -272,4 +272,37 @@ t('recena: con asPending e ítems del panel descuenta lo ya armado', () => {
   const h1 = E.lastMealCarbHint(s, D, D, { asPending: 'recena', items });
   assert.ok(h1 === null || Math.abs(h1.delta) <= 90 || h1.items.every(x => x.dq <= h0.items.find(y => y.foodId === x.foodId).dq), 'tras aplicar no vuelve a sugerir lo mismo');
 });
+
+// 1.6.36: motor — freno por grasa con medias semanales, días estimados, id ligado al cambio
+const mk136 = (T, wfn, ffn, extra = () => []) => {
+  const st = { ...E.DEFAULT_SETTINGS, tdee0: 3300, phases: [{ from: '2026-10-01', phase: 'volumen' }] };
+  const ev = [{ type: 'INIT', ts: 0, payload: { settings: st, foods: E.DEFAULT_FOODS, meals: E.DEFAULT_MEALS } }]; const s0 = E.addDays(T, -34);
+  for (const d of E.range(s0, 35)) { const x = E.diffDays(d, s0); ev.push({ type: 'DAY_CLOSE', payload: { date: d, answer: 'all_plan' } }, W(d, wfn(x), ffn(x)), ...extra(d, x)); }
+  return E.replay(ev);
+};
+t('freno por grasa: un solo escalón de bioimpedancia no frena', () => {
+  const T = '2026-12-28', s = mk136(T, () => 78, x => x < 21 ? 18 : 19);
+  const r = E.rollingProposal(s, T, 21);
+  assert.ok(r.hist.fatPrev[0] > 0.15 && r.hist.fatPrev[1] <= 0.15, 'una sola subida semanal'); assert.ok(r.deltaKcal >= 0, 'no frena');
+  assert.ok(!r.why.at(-1).includes('Freno por grasa'));
+});
+t('freno por grasa: dos subidas semanales seguidas → −100', () => {
+  const T = '2026-12-28', s = mk136(T, () => 78, x => 18 + Math.floor(x / 7) * 0.4);
+  const r = E.rollingProposal(s, T, 21);
+  assert.ok(r.hist.fatPrev[0] > 0.15 && r.hist.fatPrev[1] > 0.15); assert.ok(r.deltaKcal <= -60); assert.ok(r.why.at(-1).includes('Freno por grasa'));
+});
+t('días con comida estimada (extras ≥ 40 %) pesan la mitad en la ingesta', () => {
+  const T = '2026-12-28', base = mk136(T, () => 78, () => 18.5);
+  const ext = mk136(T, () => 78, () => 18.5, (d, x) => x === 30 ? [{ type: 'MEAL_SET', payload: { date: d, mealId: 'cena', status: 'skipped' } }, { type: 'EXTRA', payload: { date: d, id: 'x' + x, name: 'Fuera', kcal: 3000, p: 0, c: 0, f: 0 } }] : []);
+  const a = E.rollingProposal(base, T, 21).hist, b = E.rollingProposal(ext, T, 21).hist;
+  assert.equal(b.estDays, 1); assert.equal(a.estDays, 0);
+  const dv = E.dayView(ext, E.addDays(T, -4), T), nW = 20.5;
+  const exp = (a.intake * 20 + 0.5 * dv.actual.kcal) / nW;
+  assert.ok(Math.abs(b.intake - exp) < 1, `ingesta ponderada ${b.intake} vs ${exp}`);
+});
+t('el id de la propuesta incluye el cambio (un rechazo no tapa una propuesta distinta)', () => {
+  const T = '2026-12-28', s = mk136(T, () => 78, () => 18.5);
+  const r = E.rollingProposal(s, T, 21);
+  assert.equal(r.id, 'r' + T + '-21~' + r.deltaKcal);
+});
 console.log(`\n${n} pruebas OK`);

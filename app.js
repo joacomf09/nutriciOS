@@ -1,5 +1,5 @@
 import * as E from './engine.js';
-export const APP_VERSION = '1.6.35';
+export const APP_VERSION = '1.6.36';
 // ---------- actualización: compara con version.json publicado ----------
 const UPD = { latest: null, checking: false, dismissed: null };
 async function checkUpdate(manual = false) {
@@ -512,13 +512,17 @@ function vSemana(T) {
     ${weekBars(T, ws)}<div class="sub">${cur.n}/7 días cerrados · ${cur.wi} pesajes</div></div>`;
   // 2. semana pasada
   if (last.n) {
-    const dif = last.kcal - last.tgt, sl = h14.slopeWeek, fw = h14.fatWeek;
+    // 1.6.36: peso y grasa de la semana pasada = media de esa semana menos la media de la anterior (antes: pendiente de 21 días)
+    const wMean = (a, b) => { const q = E.dailyWeights(S, a, b); return q.length >= 3 ? q.reduce((x, y) => x + y.kg, 0) / q.length : null; };
+    const w1 = wMean(lws, E.addDays(lws, 6)), w0 = wMean(E.addDays(lws, -7), E.addDays(lws, -1));
+    const f1 = E.fatMeanBlock(S, lws, E.addDays(lws, 6)), f0 = E.fatMeanBlock(S, E.addDays(lws, -7), E.addDays(lws, -1));
+    const dif = last.kcal - last.tgt, sl = w1 != null && w0 != null ? w1 - w0 : null, fw = f1 != null && f0 != null ? f1 - f0 : null;
     const adh = Math.abs(dif) <= 50 ? 'En plan' : dif > 0 ? `${fmtS(dif)} kcal/día sobre el plan` : `${fmtS(dif)} kcal/día bajo el plan`;
     const wv = sl == null ? '' : sl < band[0] ? 'peso por debajo del ritmo buscado' : sl > band[1] ? 'peso por encima del ritmo buscado' : 'peso dentro del ritmo buscado';
     h += `<h2>Semana pasada · ${dLabel(lws)}</h2><div class="card"><div class="verdict">${adh}${wv ? ` · ${wv}` : ''}.</div>
       <div class="csm c2">${stat(r0(last.kcal), `kcal/día · plan ${r0(last.tgt)}`)}${stat(`${last.ok}/${last.n}`, 'días cumplidos')}
       ${stat(sl == null ? '—' : fmtS(sl, 2), `kg/sem peso · meta ${fmtS(band[0], 2)} a ${fmtS(band[1], 2)}`)}${stat(fw == null ? '—' : fmtS(fw, 2), `kg/sem grasa${fw != null && fw > (P.fatBrakeKgWk ?? 0.15) ? ' · alta' : ''}`, fw != null && fw > (P.fatBrakeKgWk ?? 0.15) ? 'wk' : '')}</div>
-      <div class="sub">Peso y grasa: tendencia de los últimos ${p?.rolling || 21} días. Proteína media ${r0(last.p)} g.</div></div>`;
+      <div class="sub">Peso y grasa: media de la semana contra la semana anterior. Proteína media ${r0(last.p)} g.</div></div>`;
   }
   // 3. ajuste
   if (p) {

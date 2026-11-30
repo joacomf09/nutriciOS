@@ -549,13 +549,29 @@ export function weeklyProposal(state, ws, today) {
 
 // Recalcular ahora (1.6.10, pedido del usuario): ventana móvil de N días (7 o 14) que termina ayer (u hoy si ya está cerrado).
 // Incluye todos los días (también los de salida): la ventana de 14 días diluye un día atípico sin ignorarlo.
+// Pendiente de masa grasa (Withings) en kg/sem dentro de [start, end]; null con < 6 días con grasa
+export function fatSlopeWeek(state, start, end) {
+  const pts = Object.entries(state.weights.filter(w => w.fatPct != null && w.date >= start && w.date <= end)
+    .reduce((o, w) => ((o[w.date] ||= []).push(w.kg * w.fatPct / 100), o), {})).map(([d, a]) => ({ x: diffDays(d, end), y: median(a) }));
+  const fs = pts.length >= 6 ? theilSen(pts) : null;
+  return fs == null ? null : fs * 7;
+}
+// Masa grasa media (kg) de los días con % de grasa dentro de [start, end]; null con < 3 días
+export function fatMeanBlock(state, start, end) {
+  const by = state.weights.filter(w => w.fatPct != null && w.date >= start && w.date <= end).reduce((o, w) => ((o[w.date] ||= []).push(w.kg * w.fatPct / 100), o), {});
+  const v = Object.values(by).map(a => median(a));
+  return v.length >= 3 ? v.reduce((a, b) => a + b, 0) / v.length : null;
+}
 export function rollingProposal(state, today, days = 21, opts = {}) {
   const S = state.settings, P = S.params;
   const end = dayView(state, today, today).close ? today : addDays(today, -1);
   const start = addDays(end, -(days - 1));
   const dvs = range(start, days).map(d => dayView(state, d, today));
   const closed = dvs.filter(d => d.close && d.close.answer !== 'not_logged');
-  const intake = closed.length ? closed.reduce((s, d) => s + d.actual.kcal, 0) / closed.length : null;
+  // 1.6.36: los días cargados sobre todo con extras estimados (comida fuera: extras >= 40 % de las kcal del día) pesan la mitad
+  const estW = d => { const ex = d.extras.reduce((s, x) => s + (+x.kcal || 0), 0); return d.actual.kcal > 0 && ex >= 0.4 * d.actual.kcal ? 0.5 : 1; };
+  const wSum = closed.reduce((s, d) => s + estW(d), 0), estDays = closed.filter(d => estW(d) < 1).length;
+  const intake = closed.length ? closed.reduce((s, d) => s + estW(d) * d.actual.kcal, 0) / wSum : null;
   const pts = dailyWeights(state, start, end);
   // 1.6.12: salto de carbohidratos -> glucógeno/agua. Se detecta el primer día donde la media de 3 días
   // supera en >= washoutCarbG a la media de los 7 días previos, y la pendiente se mide DENTRO de cada tramo
@@ -569,7 +585,7 @@ export function rollingProposal(state, today, days = 21, opts = {}) {
     const preA = range(addDays(d, -7), 7).map(carbOf), postA = range(d, 3).map(carbOf);
     if (preA.filter(x => x != null).length < 4 || postA.some(x => x == null)) continue; // 1.6.28: un solo día alto (o días sin registrar) no es un salto sostenido
     const pre = mean(preA), post = mean(postA);
-    if (pre != null && post != null && post - pre >= (P.washoutCarbG ?? 75) && (!jump || post - pre > jump.post - jump.pre)) jump = { date: d, pre: round(pre), post: round(post) };
+    if (pre != null && post != null && post - pre >= (P.carbJumpG ?? 50) && (!jump || post - pre > jump.post - jump.pre)) jump = { date: d, pre: round(pre), post: round(post) };
   }
   if (jump && jump.date <= addDays(start, 3)) jump = null; // el salto ocurrió antes/al inicio de la ventana: el glucógeno ya estaba lleno
   if (jump) jump.kg = round(Math.min(P.glycoMaxKg ?? 1, (jump.post - jump.pre) * (P.glycoKgPerG ?? 0.006)), 2);
@@ -577,17 +593,14 @@ export function rollingProposal(state, today, days = 21, opts = {}) {
   const sd = theilSen(pts.map(p => ({ x: diffDays(p.date, end), y: adjKg(p) })));
   const slopeWeek = sd == null ? null : sd * 7;
   // Grasa (Withings): pendiente de masa grasa en kg/sem dentro de la ventana
-  const fatPts = Object.entries(state.weights.filter(w => w.fatPct != null && w.date >= start && w.date <= end)
-    .reduce((o, w) => ((o[w.date] ||= []).push(w.kg * w.fatPct / 100), o), {})).map(([d, a]) => ({ x: diffDays(d, end), y: median(a) }));
-  const fs = fatPts.length >= 6 ? theilSen(fatPts) : null;
-  const fatWeek = fs == null ? null : fs * 7;
+  const fatWeek = fatSlopeWeek(state, start, end);
   const hist = calibrationHistory(state, today);
   // 1.6.12: se parte del último gasto calibrado (antes ignoraba la calibración que solapaba con la ventana)
   // 1.6.25: el gasto de partida se encadena con la ventana móvil de 7 días antes (hasta 4 semanas atrás);
   // antes quedaba fijo en la última revisión semanal y no aprendía.
   const depth = opts.depth || 0;
   let tdee0 = hist.length ? hist.at(-1).tdee : P.tdee0;
-  if (depth < 4) { const pr = rollingProposal(state, addDays(end, -7), days, { ...opts, depth: depth + 1, noPersist: true }); if (pr.hist.calibrable) tdee0 = pr.hist.tdee; }
+  if (depth < 4) { const pr = rollingProposal(state, addDays(end, -7), days, { ...opts, depth: depth + 1, noPersist: true, noCross: true }); if (pr.hist.calibrable) tdee0 = pr.hist.tdee; }
   const phase = phaseAt(S, today), kpk = P.kcalPerKg[phase] || 7000;
   const minClosed = Math.ceil(days * P.daysClosedMin / 7), minW = Math.ceil(days * P.weighinsMin / 7);
   const reasons = [];
@@ -602,17 +615,24 @@ export function rollingProposal(state, today, days = 21, opts = {}) {
     // también daba el gasto del mismo lado (> 100 kcal), se confía 100 %. Tope de corrección 350 kcal.
     let g = Math.min(1, closed.length / days) * Math.min(1, pts.length / (days * 4 / 7)) * (days >= 21 ? 0.85 : days >= 14 ? 0.7 : 0.5); // 4 pesajes/semana ya es cobertura completa
     if (!opts.noPersist && Math.abs(implied - tdee0) > 100) {
-      const prev = rollingProposal(state, addDays(end, -7), days, { noPersist: true }).hist;
+      const prev = rollingProposal(state, addDays(end, -7), days, { noPersist: true, noCross: true }).hist;
       if (prev.calibrable && prev.implied != null && Math.sign(prev.implied - tdee0) === Math.sign(implied - tdee0) && Math.abs(prev.implied - tdee0) > 100) { g = 1; persist = true; }
     }
     const capT = Math.max(P.tdeeUpdateCap, 350);
     tdee = round(tdee0 + Math.max(-capT, Math.min(capT, Math.min(1, g) * (implied - tdee0))));
   }
   const v = versionAt(state, today), cur = mealsTotal(state.foods, v.meals);
-  const goal = tdee + (P.phaseDev[phase] ?? 0);
+  // 1.6.36: en los primeros 7 días de una fase nueva la meta parte del gasto de 14 días (más reciente) y el paso se limita a 100
+  const phaseFrom = (S.phases || []).filter(x => x.from <= today).map(x => x.from).sort().at(-1);
+  const newPhase = !opts.noCross && days >= 21 && phaseFrom && phaseFrom > start && diffDays(today, phaseFrom) < 7;
+  let r14 = null; const get14 = () => (r14 ||= rollingProposal(state, today, 14, { noCross: true }));
+  let tdeeGoal = tdee;
+  if (ok && newPhase && get14().hist.calibrable) tdeeGoal = get14().hist.tdee;
+  const goal = tdeeGoal + (P.phaseDev[phase] ?? 0);
   let delta = goal - cur.kcal, reason = '';
+  const rawDelta = ok ? round(delta) : null;
   const why = [`Últimos ${days} días (${start} → ${end}): ${closed.length} cerrados, ${pts.length} con pesaje.`];
-  if (intake != null) why.push(`Comiste ${round(intake)} kcal/día; peso ${slopeWeek == null ? '—' : (slopeWeek >= 0 ? '+' : '') + round(slopeWeek, 2) + ' kg/sem'}.`);
+  if (intake != null) why.push(`Comiste ${round(intake)} kcal/día${estDays ? ` (${estDays} ${estDays === 1 ? "día" : "días"} con comida estimada ${estDays === 1 ? "pesa" : "pesan"} la mitad)` : ''}; peso ${slopeWeek == null ? '—' : (slopeWeek >= 0 ? '+' : '') + round(slopeWeek, 2) + ' kg/sem'}.`);
   if (jump) why.push(`Subiste carbos el ${jump.date} (${jump.pre} → ${jump.post} g/día): se descuentan ~${jump.kg} kg de agua/glucógeno.`);
   if (ok) why.push(`Gasto según estos datos ${round(implied)}; la app pasa de ${round(tdee0)} a ${tdee} kcal${persist ? ' (dato repetido 2 ventanas seguidas: se toma completo)' : ''}.`);
   if (fatWeek != null) why.push(`Masa grasa (Withings): ${fatWeek >= 0 ? '+' : ''}${round(fatWeek, 2)} kg/sem.`);
@@ -623,11 +643,25 @@ export function rollingProposal(state, today, days = 21, opts = {}) {
     let cap = delta > 0 ? Math.max(P.stepCap, 250) : P.stepCap; const anyApplied = state.versions.some(x => x.proposalId && x.deltaKcal);
     if (!anyApplied && P.firstStepCap) cap = Math.min(cap, P.firstStepCap);
     const raw = delta; delta = Math.max(-cap, Math.min(cap, delta));
+    if (newPhase) { cap = Math.min(cap, 100); delta = Math.max(-cap, Math.min(cap, raw)); }
     reason = `Meta de fase ${round(goal)} kcal (${PHASE_LABEL[phase]} ${P.phaseDev[phase] >= 0 ? '+' : ''}${P.phaseDev[phase]}); vigente ${round(cur.kcal)}; cambio ${round(raw)} → ${round(delta)} (tope ${cap}).`;
+    if (newPhase) reason += ` Fase nueva desde el ${phaseFrom}: meta con el gasto de 14 días (${round(tdeeGoal)}) y paso máximo 100.`;
+    // 1.6.36: 14 y 21 días deben coincidir en el sentido; si se contradicen es ruido → mantener
+    if (!opts.noCross && days >= 21 && get14().hist.calibrable && get14().hist.rawDelta != null && Math.sign(get14().hist.rawDelta) !== Math.sign(raw)) {
+      reason += ` Con 14 días el cambio sería ${get14().hist.rawDelta >= 0 ? '+' : ''}${get14().hist.rawDelta}: las ventanas no coinciden → mantener.`; delta = 0;
+    }
   }
   // Freno por grasa: si la masa grasa sube > fatBrakeKgWk, como mínimo -100
   const brake = P.fatBrakeKgWk ?? 0.15;
-  if (ok && days >= 14 && fatWeek != null && fatWeek > brake && delta > -100) { delta = -100; reason += ` Freno por grasa: sube ${round(fatWeek, 2)} kg/sem (> ${brake}) → -100.`; }
+  // 1.6.36: el freno exige dos subidas semanales seguidas de la masa grasa media (bloques de 7 días sin solapar);
+  // una pendiente de 21 días se dispara con un solo escalón de bioimpedancia (agua/glucógeno)
+  const fatBlocks = [14, 7, 0].map(k => fatMeanBlock(state, addDays(end, -k - 6), addDays(end, -k)));
+  const fatSteps = fatBlocks.every(x => x != null) ? [round(fatBlocks[1] - fatBlocks[0], 2), round(fatBlocks[2] - fatBlocks[1], 2)] : null;
+  const fatPrev = fatSteps;
+  if (ok && days >= 14 && fatSteps) {
+    if (fatSteps[0] > brake && fatSteps[1] > brake) { if (delta > -100) { delta = -100; reason += ` Freno por grasa: la masa grasa media subió ${fatSteps[0]} y ${fatSteps[1]} kg en las dos últimas semanas (> ${brake}) → -100.`; } }
+    else if (fatWeek != null && fatWeek > brake) reason += ` Grasa: pendiente ${round(fatWeek, 2)} kg/sem, pero por semana ${fatSteps[0] >= 0 ? '+' : ''}${fatSteps[0]} y ${fatSteps[1] >= 0 ? '+' : ''}${fatSteps[1]} kg: no son dos subidas seguidas, sin freno.`;
+  }
   const lastRec = state.versions.filter(x => x.proposalId && String(x.proposalId).startsWith('r') && x.effectiveFrom <= today).map(x => x.effectiveFrom).sort().at(-1);
   if (delta && lastRec && diffDays(today, lastRec) < 3) { reason += ` Último cambio aplicado el ${lastRec}: se espera 3 días entre cambios (desde ${addDays(lastRec, 3)}).`; delta = 0; }
   if (cur.kcal + delta < P.kcalFloor) delta = P.kcalFloor - cur.kcal;
@@ -638,7 +672,7 @@ export function rollingProposal(state, today, days = 21, opts = {}) {
   const warnings = [];
   if (after.p / kg > P.proteinWarnGkg) warnings.push(`Proteína ${round(after.p / kg, 1)} g/kg (> ${P.proteinWarnGkg}): informativo.`);
   if (adj.leverExhausted) warnings.push('Palanca agotada: faltan ' + adj.remaining + ' kcal.');
-  return { id: 'r' + today + '-' + days, rolling: days, weekStart: start, hist: { tdee, tdeePrev: tdee0, persist, implied, intake, slopeWeek, fatWeek, carbJump: jump, closedDays: closed.length, weighins: pts.length, calibrable: ok }, phase, phaseChange: null, before: cur, after, deltaKcal: round(after.kcal - cur.kcal), changes: adj.changes, meals: adj.meals, why, warnings, calcVersion: CALC_VERSION };
+  return { id: 'r' + today + '-' + days + '~' + round(after.kcal - cur.kcal), rolling: days, weekStart: start, hist: { tdee, tdeePrev: tdee0, persist, implied, intake, slopeWeek, fatWeek, fatPrev, carbJump: jump, closedDays: closed.length, estDays, weighins: pts.length, calibrable: ok, rawDelta }, phase, phaseChange: null, before: cur, after, deltaKcal: round(after.kcal - cur.kcal), changes: adj.changes, meals: adj.meals, why, warnings, calcVersion: CALC_VERSION };
 }
 
 // Estimado en vivo (1.5.36): la propuesta que daría la revisión de la semana en curso con los datos de hoy.
