@@ -66,6 +66,7 @@ export const DEFAULT_FOODS = {
   pan5s:    { name: 'Pan 5 semillas Hacendado: 1 rebanada (40 g)', per100: { kcal: 280, p: 12, c: 39, f: 6.7 }, unitG: 40, unitName: 'rebanada', src: 'etiqueta (por 100 g); 40 g por rebanada = dato del usuario (21-10; antes 50 g = 500 g ÷ 10); la etiqueta indica 13 unidades de ~30 g' },
   mayolight: { name: 'Mayonesa light Hacendado', per100: { kcal: 292, p: 0.8, c: 4.7, f: 30 }, src: 'etiqueta' },
   atun:     { name: 'Rodaja de atún de aleta amarilla Mercadona (cruda)', per100: { kcal: 91, p: 20, c: 0.5, f: 1 }, src: 'etiqueta (descongelada, marinado aromatizado; grasas <1,0 y carbos <0,5 guardados en el tope para cuadrar las 91 kcal)' },
+  atunaleta: { name: 'Atún de aleta amarilla Mercadona (Hacendado, rodaja cruda, por gramo)', per100: { kcal: 91, p: 20, c: 0.5, f: 1 }, src: 'etiqueta (1-12-26; descongelada, marinado aromatizado; 91 kcal, G <1,0, C <0,5, P 20 por 100 g; mismos valores que el id atun; sin porción: se carga con los gramos del paquete, p. ej. 246 g)' },
   aguacate: { name: 'Aguacate', per100: { kcal: 160, p: 2, c: 9, f: 15 }, src: 'USDA' },
 };
 
