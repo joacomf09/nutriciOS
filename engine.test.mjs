@@ -185,7 +185,7 @@ t('pista: merienda omitida y solo queda post-gym → añadir cacahuete en polvo 
   assert.ok(h.covered <= h.delta + 20, `cubre ${h.covered} de ${h.delta}`);
 });
 t('pista: falta poco y solo queda post-gym → solo cacahuete en polvo', () => {
-  const ev = conf(['desayuno', 'almuerzo', 'merienda', 'cena'], [{ type: 'MEAL_SET', payload: { date: D, mealId: 'cena', status: 'edited', items: [{ foodId: 'carne', qty: 250, unit: 'g', role: 'fixed' }, { foodId: 'pasta', qty: 55, unit: 'g', role: 'carb' }] } }]);
+  const ev = conf(['desayuno', 'almuerzo', 'merienda', 'cena'], [{ type: 'MEAL_SET', payload: { date: D, mealId: 'cena', status: 'edited', items: [{ foodId: 'carne', qty: 250, unit: 'g', role: 'fixed' }, { foodId: 'pasta', qty: 55, unit: 'g', role: 'carb' }, { foodId: 'jugomerc', qty: 100, unit: 'g', role: 'fixed' }] } }]);
   const h = E.lastMealCarbHint(E.replay(ev), D, D);
   assert.equal(h.mealId, 'post'); assert.deepEqual(h.items.map(x => x.foodId), ['pb2']);
 });

@@ -1,5 +1,5 @@
 import * as E from './engine.js';
-export const APP_VERSION = '1.6.39';
+export const APP_VERSION = '1.6.40';
 // ---------- actualización: compara con version.json publicado ----------
 const UPD = { latest: null, checking: false, dismissed: null };
 async function checkUpdate(manual = false) {
@@ -112,7 +112,7 @@ const MON = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct
 const dLabel = s => { const d = E.toDate(s); return `${DOW[(d.getUTCDay() + 6) % 7]} ${d.getUTCDate()} ${MON[d.getUTCMonth()]}`; };
 const foodUnit = id => id !== 'pb2' && S.foods[id]?.unitG ? (S.foods[id].unitName || 'u') : 'g';
 const unitLbl = id => ML.includes(id) ? 'ml' : foodUnit(id);
-const ML = ['icetea', 'limonada', 'naranjab', 'jugoantiox', 'jugopina']; // bebidas: se anotan en ml (1 ml ≈ 1 g) y el stepper va de a 50
+const ML = ['icetea', 'limonada', 'naranjab', 'jugoantiox', 'jugopina', 'jugomerc']; // bebidas: se anotan en ml (1 ml ≈ 1 g) y el stepper va de a 50
 const qtyLabel = it => it.unit === 'u' ? `${it.qty}×` : `${it.qty} ${ML.includes(it.foodId) ? 'ml' : 'g'}`;
 function toast(msg) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2600); }
 function download(name, text, mime = 'text/plain') {
@@ -1121,6 +1121,18 @@ async function migrate() {
         de.items = de.items.map(i => i.foodId === 'pan5s' ? { foodId: 'vollkorn', qty: 3, unit: 'u', role: 'fixed' } : i);
         list.push(['VERSION', { id: 'v' + (S.versions.length + list.length + 1), effectiveFrom: d, meals, reason: 'Desayuno: pan alemán Ketterer (3 rebanadas de 25 g) en lugar de 2 rebanadas de pan 5 semillas' }]); } }
     list.push(['SETTINGS', { mig1634: true }]);
+    await emitMany(list);
+  }
+  // 1.6.40 (pedido del usuario el 2-12): "Jugo Mercadona (promedio)" precargado en 100 ml en desayuno, almuerzo, intra y cena, hoy y versiones futuras
+  // (patrón de mig1634). Reemplaza el naranjab de 100 ml que ya llevan desayuno e intra y se agrega al final de almuerzo y cena. Solo cambia lo que falte.
+  if (!S.settings.mig1640) {
+    const list = [], dates = [...new Set([T, ...S.versions.filter(v => v.effectiveFrom > T).map(v => v.effectiveFrom)])];
+    for (const d of dates) { const meals = JSON.parse(JSON.stringify(E.versionAt(S, d).meals)); let ch = false;
+      for (const id of ['desayuno', 'almuerzo', 'intra', 'cena']) { const m = meals.find(x => x.id === id); if (!m || m.items.some(i => i.foodId === 'jugomerc')) continue;
+        const j = { foodId: 'jugomerc', qty: 100, unit: 'g', role: 'fixed' }, k = m.items.findIndex(i => i.foodId === 'naranjab');
+        if (k >= 0) m.items[k] = j; else m.items.push(j); ch = true; }
+      if (ch) list.push(['VERSION', { id: 'v' + (S.versions.length + list.length + 1), effectiveFrom: d, meals, reason: 'Jugo Mercadona (promedio) 100 ml en desayuno, almuerzo, intra y cena' }]); }
+    list.push(['SETTINGS', { mig1640: true }]);
     await emitMany(list);
   }
   // 1.6.4: aceite de oliva por defecto 3 g en toda comida que lo lleve (pedido del usuario el 20-10, "de ahora en más": hoy y versiones futuras)

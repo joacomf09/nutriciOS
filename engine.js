@@ -44,6 +44,7 @@ export const DEFAULT_FOODS = {
   naranjab: { name: 'Jugo de naranja sin azúcares añadidos Mercadona', per100: { kcal: 22, p: 0.3, c: 5, f: 0 }, src: 'etiqueta (por 100 ml, 1 ml ≈ 1 g)' },
   jugoantiox: { name: 'Jugo antioxidante de frutas rojas sin azúcares añadidos Mercadona', per100: { kcal: 32, p: 0.2, c: 5.5, f: 0.1 }, src: 'etiqueta (2-12-26; por 100 ml, 1 ml ≈ 1 g; 55 % fruta, con edulcorantes sucralosa y acesulfamo K; la etiqueta imprime 32 kcal, los macros suman ~24: se guardó la cifra impresa)' },
   jugopina: { name: 'Jugo de piña sin azúcares añadidos Mercadona', per100: { kcal: 27, p: 0.3, c: 6.3, f: 0 }, src: 'etiqueta (2-12-26; por 100 ml, 1 ml ≈ 1 g; 50 % zumo de piña a partir de concentrado, con edulcorantes sucralosa y acesulfamo K; 250 ml = 68 kcal)' },
+  jugomerc: { name: 'Jugo Mercadona (promedio de naranja, antioxidante, piña y limón light)', per100: { kcal: 26, p: 0.2, c: 5.6, f: 0 }, src: 'promedio simple de las etiquetas por 100 ml: naranjab 22 kcal/C 5,0, limonada 23/5,6, jugoantiox 32/5,5, jugopina 27/6,3 (P 0,1–0,3, G 0–0,1 redondeados a 0,2 y 0); 1 ml ≈ 1 g; se anota en ml; pedido del usuario 2-12-26' },
   icetea:   { name: 'Ice Tea Zero limón Hacendado', per100: { kcal: 2.9, p: 0, c: 0.1, f: 0 }, src: 'etiqueta (por 100 ml, 1 ml ≈ 1 g)' },
   hummus:   { name: 'Hummus tropical Hacendado (mango y curry)', per100: { kcal: 298, p: 5.8, c: 16, f: 22.4 }, src: 'etiqueta' },
   cottage:  { name: 'Cottage cheese Philadelphia High protein', per100: { kcal: 96, p: 10, c: 3.1, f: 4.6 }, src: 'etiqueta' },
@@ -79,13 +80,15 @@ export const DEFAULT_MEALS = [
     { foodId: 'huevo', qty: 5, unit: 'u', role: 'nego', min: 3, max: 6, step: 1 },
     { foodId: 'guacamole', qty: 29, unit: 'g', role: 'fixed' },
     { foodId: 'mozza', qty: 28.6, unit: 'g', role: 'fixed' },
-    { foodId: 'psyllium', qty: 1, unit: 'u', role: 'fixed' } ] },
+    { foodId: 'psyllium', qty: 1, unit: 'u', role: 'fixed' },
+    { foodId: 'jugomerc', qty: 100, unit: 'g', role: 'fixed' } ] },
   { id: 'almuerzo', name: 'Almuerzo', items: [
     { foodId: 'pollo', qty: 300, unit: 'g', role: 'fixed' },
     { foodId: 'arroz', qty: 80, unit: 'g', role: 'carb', min: 40, max: 160, step: 5 },
     { foodId: 'lentejas', qty: 100, unit: 'g', role: 'fixed' },
     { foodId: 'aceite', qty: 3, unit: 'g', role: 'fixed' },
-    { foodId: 'natilla', qty: 0, unit: 'u', role: 'fixed' } ] },
+    { foodId: 'natilla', qty: 0, unit: 'u', role: 'fixed' },
+    { foodId: 'jugomerc', qty: 100, unit: 'g', role: 'fixed' } ] },
   { id: 'merienda', name: 'Merienda (panqueques)', items: [
     { foodId: 'avena', qty: 80, unit: 'g', role: 'carb', min: 40, max: 120, step: 5 },
     { foodId: 'huevo', qty: 4, unit: 'u', role: 'nego', min: 2, max: 5, step: 1 },
@@ -98,7 +101,8 @@ export const DEFAULT_MEALS = [
     { foodId: 'pasta', qty: 80, unit: 'g', role: 'carb', min: 40, max: 160, step: 5 },
     { foodId: 'natilla', qty: 0, unit: 'u', role: 'fixed' },
     { foodId: 'psyllium', qty: 1, unit: 'u', role: 'fixed' },
-    { foodId: 'kiwi', qty: 2, unit: 'u', role: 'fixed' } ] },
+    { foodId: 'kiwi', qty: 2, unit: 'u', role: 'fixed' },
+    { foodId: 'jugomerc', qty: 100, unit: 'g', role: 'fixed' } ] },
 ];
 
 export const DEFAULT_SETTINGS = {
