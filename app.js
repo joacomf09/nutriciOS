@@ -1,5 +1,5 @@
 import * as E from './engine.js';
-export const APP_VERSION = '1.6.37';
+export const APP_VERSION = '1.6.38';
 // ---------- actualización: compara con version.json publicado ----------
 const UPD = { latest: null, checking: false, dismissed: null };
 async function checkUpdate(manual = false) {
@@ -112,7 +112,7 @@ const MON = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct
 const dLabel = s => { const d = E.toDate(s); return `${DOW[(d.getUTCDay() + 6) % 7]} ${d.getUTCDate()} ${MON[d.getUTCMonth()]}`; };
 const foodUnit = id => id !== 'pb2' && S.foods[id]?.unitG ? (S.foods[id].unitName || 'u') : 'g';
 const unitLbl = id => ML.includes(id) ? 'ml' : foodUnit(id);
-const ML = ['icetea', 'limonada', 'naranjab']; // bebidas: se anotan en ml (1 ml ≈ 1 g) y el stepper va de a 50
+const ML = ['icetea', 'limonada', 'naranjab', 'jugoantiox']; // bebidas: se anotan en ml (1 ml ≈ 1 g) y el stepper va de a 50
 const qtyLabel = it => it.unit === 'u' ? `${it.qty}×` : `${it.qty} ${ML.includes(it.foodId) ? 'ml' : 'g'}`;
 function toast(msg) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2600); }
 function download(name, text, mime = 'text/plain') {

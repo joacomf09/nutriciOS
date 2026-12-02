@@ -42,6 +42,7 @@ export const DEFAULT_FOODS = {
   limonada: { name: 'Jugo de limón light Don Simón', per100: { kcal: 23, p: 0.1, c: 5.6, f: 0 }, src: 'etiqueta (por 100 ml, 1 ml ≈ 1 g)' },
   dextrosa: { name: 'Dextrosa HSN (polvo)', per100: { kcal: 399, p: 0, c: 100, f: 0 }, src: 'etiqueta (1 dosificador 70 ml ≈ 50 g)' },
   naranjab: { name: 'Jugo de naranja sin azúcares añadidos Mercadona', per100: { kcal: 22, p: 0.3, c: 5, f: 0 }, src: 'etiqueta (por 100 ml, 1 ml ≈ 1 g)' },
+  jugoantiox: { name: 'Jugo antioxidante de frutas rojas sin azúcares añadidos Mercadona', per100: { kcal: 32, p: 0.2, c: 5.5, f: 0.1 }, src: 'etiqueta (2-12-26; por 100 ml, 1 ml ≈ 1 g; 55 % fruta, con edulcorantes sucralosa y acesulfamo K; la etiqueta imprime 32 kcal, los macros suman ~24: se guardó la cifra impresa)' },
   icetea:   { name: 'Ice Tea Zero limón Hacendado', per100: { kcal: 2.9, p: 0, c: 0.1, f: 0 }, src: 'etiqueta (por 100 ml, 1 ml ≈ 1 g)' },
   hummus:   { name: 'Hummus tropical Hacendado (mango y curry)', per100: { kcal: 298, p: 5.8, c: 16, f: 22.4 }, src: 'etiqueta' },
   cottage:  { name: 'Cottage cheese Philadelphia High protein', per100: { kcal: 96, p: 10, c: 3.1, f: 4.6 }, src: 'etiqueta' },
