@@ -1,5 +1,5 @@
 import * as E from './engine.js';
-export const APP_VERSION = '1.6.44';
+export const APP_VERSION = '1.6.45';
 // ---------- actualización: compara con version.json publicado ----------
 const UPD = { latest: null, checking: false, dismissed: null };
 async function checkUpdate(manual = false) {
@@ -297,6 +297,48 @@ function weekDebt(T) {
   const dv = E.dayView(S, T, T), today = dv.target.kcal - dv.eatenConfirmed.kcal;
   return { prior, today, week: prior + today };
 }
+// ---------- 1.6.45: "armar el resto del día" (calculadora de la última comida) ----------
+const REST = { open: false, v: {}, out: null };
+const rsv = (id, def) => REST.v[id] ?? def;
+function restSetup(dv) {
+  const pend = dv.meals.filter(m => ['pending', 'assumed'].includes(m.status)); if (!pend.length) return null;
+  const m = dv.meals.find(x => x.id === REST.v['rs-m']) && pend.some(x => x.id === REST.v['rs-m']) ? dv.meals.find(x => x.id === REST.v['rs-m']) : ([...pend].reverse().find(x => x.plannedTot.kcal > 0) || pend[pend.length - 1]);
+  return { pend, m };
+}
+function restRemaining(dv, m) {
+  const own = ['confirmed', 'edited', 'replaced'].includes(m.status) ? m.actualTot.kcal : 0;
+  const others = dv.meals.filter(x => x.id !== m.id && ['pending', 'assumed'].includes(x.status)).reduce((s, x) => s + x.plannedTot.kcal, 0);
+  return dv.target.kcal - (dv.eatenConfirmed.kcal - own) - others;
+}
+function restKeepers(m, pick) { const ex = new Set(pick.filter(Boolean)); return m.actualItems.filter(it => it.qty > 0 && !it.choices && it.role !== 'carb' && !ex.has(it.foodId)); }
+function restCard(dv) {
+  const st = restSetup(dv); if (!st) return '';
+  const { pend, m } = st, F = S.foods, sorted = ids => ids.sort((a, b) => F[a].name.localeCompare(F[b].name));
+  const opts = (ids, sel, none) => (none ? `<option value="">(ninguno)</option>` : '') + ids.map(id => `<option value="${id}"${id === sel ? ' selected' : ''}>${esc(F[id].name)}</option>`).join('');
+  const pIt = m.actualItems.find(i => i.choices && i.role !== 'carb'), cIt = m.actualItems.find(i => i.role === 'carb');
+  const protIds = sorted(Object.keys(F).filter(id => F[id].prot || id === pIt?.foodId)), carbIds = sorted(Object.keys(F).filter(id => F[id].per100.c >= 40 && F[id].per100.p < 20 || id === cIt?.foodId)), allIds = sorted(Object.keys(F));
+  const keep = restKeepers(m, [rsv('rs-p', pIt?.foodId), rsv('rs-c', cIt?.foodId), rsv('rs-f', '')]);
+  const rem = restRemaining(dv, m);
+  const num = (id, def, ph) => `<input id="${id}" class="rsin" type="text" inputmode="decimal" value="${rsv(id, def) ?? ''}" placeholder="${ph || ''}" style="width:80px">`;
+  return `<div class="card" id="restcard"><div class="row sp"><b>Armar el resto del día</b><button class="s" data-a="restopen">${REST.open ? 'Cerrar' : 'Abrir'}</button></div>
+    ${REST.open ? `<div class="sub" style="margin-top:6px">Calcula los gramos para que ${esc(m.name.split(' (')[0])} cierre el día. Faltan <b class="num">${r0(rem)} kcal</b> para esa comida (cuenta lo marcado y lo planificado de las demás).</div>
+    <label>Comida</label><select id="rs-m" class="rsin">${pend.map(x => `<option value="${x.id}"${x.id === m.id ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
+    <label>Proteína (gramos fijos)</label><div class="row"><select id="rs-p" class="rsin grow">${opts(protIds, rsv('rs-p', pIt?.foodId))}</select>${num('rs-pq', pIt?.qty, 'g')}</div>
+    <label>Carbo (rango en g)</label><div class="row"><select id="rs-c" class="rsin grow">${opts(carbIds, rsv('rs-c', cIt?.foodId), true)}</select>${num('rs-cmin', cIt?.qty, 'mín')}${num('rs-cmax', cIt ? cIt.qty + 30 : '', 'máx')}</div>
+    <label>Relleno (salsa, etc.) y gramos que quedan en el envase</label><div class="row"><select id="rs-f" class="rsin grow">${opts(allIds, rsv('rs-f', ''), true)}</select>${num('rs-pack', '', 'envase g')}</div>
+    ${keep.length ? `<label>Del resto de la comida, mantener:</label>${keep.map((it, i) => `<label style="display:flex;gap:8px;align-items:center;margin-top:2px"><input class="rsk" type="checkbox" data-id="${it.foodId}" ${REST.v['k-' + it.foodId] === false ? '' : 'checked'} style="width:auto"> ${esc(F[it.foodId].name.split(' (')[0])} · ${r0(E.sumItems(F, [it]).kcal)} kcal</label>`).join('')}` : ''}
+    <button class="p s" style="margin-top:8px" data-a="restcalc">Calcular</button>${REST.out && REST.out.mealId === m.id ? REST.out.html : ''}` : ''}</div>`;
+}
+function restCompute(dv) {
+  const st = restSetup(dv); if (!st) return; const { m } = st, F = S.foods, g = id => +(String(rsv(id, '')).replace(',', '.')) || 0;
+  const pIt = m.actualItems.find(i => i.choices && i.role !== 'carb'), cIt = m.actualItems.find(i => i.role === 'carb');
+  const pId = rsv('rs-p', pIt?.foodId || ''), cId = rsv('rs-c', cIt?.foodId || ''), fId = rsv('rs-f', '');
+  const keepers = restKeepers(m, [pId, cId, fId]).filter(it => REST.v['k-' + it.foodId] !== false), fixedKcal = E.sumItems(F, keepers).kcal;
+  const gd = (id, def) => REST.v[id] != null ? g(id) : (def || 0), protein = pId ? { foodId: pId, qty: gd('rs-pq', pIt?.qty) } : null, cmin = gd('rs-cmin', cIt?.qty), cmax = Math.max(cmin, gd('rs-cmax', cIt ? cIt.qty + 30 : 0));
+  const r = E.solveRest(F, { remaining: restRemaining(dv, m), fixedKcal, protein, carb: cId ? { foodId: cId, min: cmin, max: cmax, step: 5 } : null, filler: fId ? { foodId: fId, pack: g('rs-pack') } : null });
+  const rows = r.options.map((o, i) => `<div class="row sp" style="margin-top:6px;${i === r.best ? 'border-left:3px solid var(--acc);padding-left:6px' : ''}"><span class="sub">${cId ? esc(F[cId].name.split(/\s*[,(]/)[0]) + ' ' + o.carbG + ' g' : ''}${fId ? ' · ' + esc(F[fId].name.split(/\s*[,(]/)[0]) + ' ' + o.fillerG + ' g' : ''}${o.note ? ' · ' + o.note : ''}<br>${r0(o.kcal)} kcal (${o.diff > 0 ? '+' : ''}${o.diff}) · P ${r0(o.p)} C ${r0(o.c)} G ${r0(o.f)}</span><button class="s" data-a="restapply" data-i="${i}">Aplicar</button></div>`).join('');
+  REST.out = { mealId: m.id, html: `<div style="margin-top:10px">${rows || '<div class="sub">Elegí una proteína o un carbo.</div>'}<div class="sub" style="margin-top:6px">La diferencia es contra lo que falta. "Aplicar" guarda la comida con esos gramos y la marca como comida (como Guardar): hacelo cuando la vayas a comer.</div></div>`, opts: r.options, pId, cId, fId, pq: protein?.qty || 0, keepers: keepers.map(it => ({ ...it })) };
+}
 function savedExtrasHtml() {
   const l = S.settings.savedExtras || []; if (!l.length) return '';
   return `<div class="sub" style="margin-bottom:4px">Guardadas (tocá para cargar los datos)</div><div class="row wrap" style="margin-bottom:8px">${l.map((x, i) => `<span class="row" style="gap:2px"><button class="s" data-a="xuse" data-i="${i}">${esc(x.n)} · ${r0(x.k + 7 * (x.a || 0))}</button><button class="s del" data-a="xdel" data-i="${i}" aria-label="Quitar">×</button></span>`).join('')}</div>`;
@@ -331,6 +373,11 @@ function addOptions(T, q) {
     return hit.length ? hit.map(([id]) => opt(id)).join('') : '<option value="">Sin resultados</option>'; }
   return (fav.length ? `<optgroup label="Frecuentes">${fav.map(opt).join('')}</optgroup><optgroup label="Todos">` : '') + all.map(([id]) => opt(id)).join('') + (fav.length ? '</optgroup>' : '');
 }
+document.addEventListener('change', e => { const t = e.target;
+  if (t.matches('#restcard .rsin')) { REST.v[t.id] = t.value; if (t.id === 'rs-m') { for (const k of ['rs-p', 'rs-pq', 'rs-c', 'rs-cmin', 'rs-cmax']) delete REST.v[k]; REST.out = null; render(); } else if (t.id === 'rs-p' || t.id === 'rs-c' || t.id === 'rs-f') render(); }
+  else if (t.matches('#restcard .rsk')) REST.v['k-' + t.dataset.id] = t.checked;
+});
+document.addEventListener('input', e => { if (e.target.matches('#restcard input.rsin')) REST.v[e.target.id] = e.target.value; });
 document.addEventListener('input', e => {
   if (!e.target.matches('.addsearch')) return;
   const sel = document.getElementById('addf-' + e.target.dataset.m); if (!sel) return;
@@ -468,6 +515,7 @@ function vHoy(T) {
     <label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input id="xe" type="checkbox" checked style="width:auto"> Estimado (comida fuera / sin etiqueta)</label>
     <label style="display:flex;gap:8px;align-items:center;margin-top:6px"><input id="xs" type="checkbox" style="width:auto"> Guardar para reusar</label>
     <button class="p s" style="margin-top:8px" data-a="addx">Añadir</button></div></div>`;
+  if (d === T && !dv.close) h += restCard(dv);
   if (d === T) h += debtCard(T);
   // Día ya cerrado: el saldo que queda incluyendo el cierre de hoy (1.5.34)
   if (d === T && dv.close) { const nx = E.addDays(d, 1), same = E.weekStart(nx) === E.weekStart(d), rest = same ? E.weekBank(S, nx, T) : 0;
@@ -782,6 +830,13 @@ document.addEventListener('click', async e => {
     case 'acceptBank': { const s = E.redistributionSuggestion(S, d, T); await emitMany(({ pb: s.bankPb, egg: s.bankEgg }[el.dataset.o] || s.bankChanges).map(c => ['OVERRIDE', { date: d, mealId: c.mealId, foodId: c.foodId, qty: c.qty, kcal: c.kcal, fromBank: true }])); toast('Saldo aplicado'); break; }
     case 'ignore': el.closest('.card').remove(); break;
     case 'quick': await emit('EXTRA', { date: d, id: uid(), name: `Extra rápido +${el.dataset.k}`, kcal: +el.dataset.k, p: +el.dataset.k * 0.15 / 4, c: +el.dataset.k * 0.45 / 4, f: +el.dataset.k * 0.4 / 9, estimated: true }); break;
+    case 'restopen': REST.open = !REST.open; render(); break;
+    case 'restcalc': restCompute(dv()); render(); break;
+    case 'restapply': { const o = REST.out; const op = o?.opts[+el.dataset.i]; if (!op) break; const items = [...o.keepers];
+      if (o.pId && o.pq > 0) items.unshift({ foodId: o.pId, qty: o.pq, unit: 'g', role: 'fixed' });
+      if (o.cId && op.carbG > 0) items.splice(1, 0, { foodId: o.cId, qty: op.carbG, unit: 'g', role: 'fixed' });
+      if (o.fId && op.fillerG > 0) items.splice(2, 0, { foodId: o.fId, qty: op.fillerG, unit: 'g', role: 'fixed' });
+      dropDraft(d + o.mealId); UI.open[d + o.mealId] = false; await emit('MEAL_SET', { date: d, mealId: o.mealId, status: 'replaced', items }); REST.out = null; REST.open = false; render(); toast('Comida guardada con esos gramos'); break; }
     case 'custom': $('#customx').classList.toggle('hidden'); break;
     case 'addx': { const k0 = +($('#xk').value || '').replace(',', '.'); if (!(k0 > 0)) { toast('Indicá las kcal'); break; }
       const num = id => +(($('#' + id)?.value || '').replace(',', '.')) || 0, al = num('xa'), k = k0 + 7 * al, lo = num('xlo'), hi = num('xhi'), est = !!$('#xe')?.checked;

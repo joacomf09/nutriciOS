@@ -305,4 +305,17 @@ t('el id de la propuesta incluye el cambio (un rechazo no tapa una propuesta dis
   const r = E.rollingProposal(s, T, 21);
   assert.equal(r.id, 'r' + T + '-21~' + r.deltaKcal);
 });
+t('armar el resto: filete 250 + pasta 100–130 + pesto, gasta todo el envase de 150 g', () => {
+  const F = { ...E.DEFAULT_FOODS }, r = E.solveRest(F, { remaining: 1457, protein: { foodId: 'filetemarinado', qty: 250 }, carb: { foodId: 'pasta', min: 100, max: 130, step: 10 }, filler: { foodId: 'pestofresco', pack: 150 } });
+  assert.equal(r.options.length, 4);
+  const o = r.options[r.best]; assert.ok(Math.abs(o.diff) <= 80, 'diff ' + o.diff); assert.ok(o.fillerG <= 150);
+  for (const x of r.options) assert.ok(Math.abs(x.diff) < 250, 'opción lejos: ' + JSON.stringify(x));
+  assert.equal(r.options[0].carbG, 100); assert.equal(r.options[0].fillerG, 150); assert.ok(/envase/.test(r.options[0].note));
+});
+t('armar el resto: sin relleno devuelve solo el efecto de cada carbo; sin cupo no da gramos negativos', () => {
+  const F = { ...E.DEFAULT_FOODS }, a = E.solveRest(F, { remaining: 700, protein: { foodId: 'filetemarinado', qty: 250 }, carb: { foodId: 'pasta', min: 100, max: 120, step: 10 } });
+  assert.equal(a.options.length, 3); assert.ok(a.options.every(x => x.fillerG === 0));
+  const b = E.solveRest(F, { remaining: 300, protein: { foodId: 'filetemarinado', qty: 250 }, carb: { foodId: 'pasta', min: 100, max: 100 }, filler: { foodId: 'pestofresco' } });
+  assert.equal(b.options[0].fillerG, 0); assert.ok(b.options[0].diff > 0);
+});
 console.log(`\n${n} pruebas OK`);

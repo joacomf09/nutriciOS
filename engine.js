@@ -174,6 +174,30 @@ const add = (a, b) => ({ kcal: a.kcal + b.kcal, p: a.p + b.p, c: a.c + b.c, f: a
 const ZERO = { kcal: 0, p: 0, c: 0, f: 0 };
 export const sumItems = (foods, items) => items.reduce((acc, it) => add(acc, itemMacros(foods, it)), ZERO);
 export const mealsTotal = (foods, meals) => meals.reduce((acc, m) => add(acc, sumItems(foods, m.items)), ZERO);
+// 1.6.45: "armar el resto del día". Dado lo que falta (kcal) para una comida, una proteína en gramos fijos, un carbo en un rango y un
+// relleno (salsa, etc.) opcional con tamaño de envase, calcula los gramos del relleno por cada gramaje del carbo.
+// Si el sobrante del envase es <= tol g, propone gastar todo el envase. Pura: no emite eventos.
+export function solveRest(foods, { remaining, fixedKcal = 0, protein, carb, filler, tol = 30, step = 5 }) {
+  const mac = (foodId, g) => foodId && g > 0 ? itemMacros(foods, { foodId, qty: g, unit: 'g' }) : ZERO;
+  const pm = mac(protein?.foodId, protein?.qty), lo = Math.min(carb?.min ?? 0, carb?.max ?? 0), hi = Math.max(carb?.min ?? 0, carb?.max ?? 0);
+  const gs = carb?.foodId ? [] : [0]; if (carb?.foodId) for (let g = lo; g <= hi + 1e-9; g += (carb.step || 5)) gs.push(g);
+  const kpg = filler?.foodId && foods[filler.foodId] ? foods[filler.foodId].per100.kcal / 100 : 0, options = [];
+  for (const cg of gs) {
+    const cm = mac(carb?.foodId, cg); let fg = 0, note = '';
+    if (kpg > 0) {
+      fg = Math.max(0, (remaining - fixedKcal - pm.kcal - cm.kcal) / kpg);
+      const pack = filler.pack > 0 ? filler.pack : 0;
+      if (pack && fg >= pack) { fg = pack; note = 'todo el envase'; }
+      else if (pack && pack - fg <= tol) { fg = pack; note = 'gasta todo el envase'; }
+      else { fg = Math.round(fg / step) * step; if (pack && pack - fg < 0.5 * tol) note = 'queda poco en el envase'; }
+    }
+    const fm = mac(filler?.foodId, fg), tot = add(add(pm, cm), fm), kcal = tot.kcal + fixedKcal;
+    options.push({ carbG: cg, fillerG: round(fg, 0), kcal: round(kcal), p: round(tot.p, 1), c: round(tot.c, 1), f: round(tot.f, 1), diff: round(kcal - remaining), note });
+  }
+  let best = -1, bs = Infinity;
+  options.forEach((o, i) => { const s = Math.abs(o.diff) + (o.note === 'gasta todo el envase' || o.note === 'todo el envase' ? -25 : 0); if (s < bs) { bs = s; best = i; } });
+  return { options, best };
+}
 export const round = (x, d = 0) => { const k = 10 ** d; return Math.round(x * k) / k; };
 
 export function versionAt(state, date) {
