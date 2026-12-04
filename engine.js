@@ -151,7 +151,7 @@ export function reduce(state, ev) {
     case 'MEAL_SET': { const prev = s.mealSets[p.date]?.[p.mealId]; s._ord = (s._ord || 0) + 1; (s.mealSets[p.date] ||= {})[p.mealId] = { status: p.status, items: p.items ? clone(p.items) : null, ord: prev?.ord ?? s._ord, auto: p.auto || null }; break; }
     case 'MEAL_RESET': if (s.mealSets[p.date]) delete s.mealSets[p.date][p.mealId]; break;
     case 'OVERRIDE': (s.overrides[p.date] ||= []).push(clone(p)); break;
-    case 'EXTRA': (s.extras[p.date] ||= []).push({ id: p.id, name: p.name, kcal: p.kcal, p: p.p || 0, c: p.c || 0, f: p.f || 0, estimated: !!p.estimated }); break;
+    case 'EXTRA': (s.extras[p.date] ||= []).push({ id: p.id, name: p.name, kcal: p.kcal, p: p.p || 0, c: p.c || 0, f: p.f || 0, estimated: !!p.estimated, lo: p.lo || 0, hi: p.hi || 0, alc: p.alc || 0 }); break;
     case 'EXTRA_DEL': if (s.extras[p.date]) s.extras[p.date] = s.extras[p.date].filter(x => x.id !== p.id); break;
     case 'DAY_CLOSE': if (p.answer) s.closes[p.date] = { answer: p.answer, ts: ev.ts }; else delete s.closes[p.date]; break;
     case 'REVIEW': s.reviews[p.weekStart] = clone(p); break;

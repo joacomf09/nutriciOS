@@ -1,5 +1,5 @@
 import * as E from './engine.js';
-export const APP_VERSION = '1.6.43';
+export const APP_VERSION = '1.6.44';
 // ---------- actualización: compara con version.json publicado ----------
 const UPD = { latest: null, checking: false, dismissed: null };
 async function checkUpdate(manual = false) {
@@ -151,9 +151,9 @@ function render() {
   captureDrafts();
   const before = {}; document.querySelectorAll('[data-meal]').forEach(el => before[el.dataset.meal] = el.getBoundingClientRect().top);
   // 1.6.22: el extra personalizado sobrevive a un re-render (p. ej. al volver de otra app)
-  const cx = $('#customx'), xkeep = cx && !cx.classList.contains('hidden') ? { day: UI.day, v: ['xn', 'xk', 'xp', 'xc', 'xf'].map(id => $('#' + id)?.value ?? ''), focus: document.activeElement?.id } : null;
+  const cx = $('#customx'), xkeep = cx && !cx.classList.contains('hidden') ? { day: UI.day, v: ['xn', 'xk', 'xp', 'xc', 'xf', 'xa', 'xlo', 'xhi'].map(id => $('#' + id)?.value ?? ''), focus: document.activeElement?.id } : null;
   $('#app').innerHTML = banner + f(T);
-  if (xkeep && xkeep.day === UI.day && $('#customx')) { $('#customx').classList.remove('hidden'); ['xn', 'xk', 'xp', 'xc', 'xf'].forEach((id, i) => { const el = $('#' + id); if (el) el.value = xkeep.v[i]; }); if (xkeep.focus && /^x[nkpcf]$/.test(xkeep.focus)) $('#' + xkeep.focus)?.focus({ preventScroll: true }); }
+  if (xkeep && xkeep.day === UI.day && $('#customx')) { $('#customx').classList.remove('hidden'); ['xn', 'xk', 'xp', 'xc', 'xf', 'xa', 'xlo', 'xhi'].forEach((id, i) => { const el = $('#' + id); if (el) el.value = xkeep.v[i]; }); if (xkeep.focus && /^x(n|k|p|c|f|a|lo|hi)$/.test(xkeep.focus)) $('#' + xkeep.focus)?.focus({ preventScroll: true }); }
   animate();
   document.querySelectorAll('[data-meal]').forEach(el => { const t0 = before[el.dataset.meal]; if (t0 == null) return; const dy = t0 - el.getBoundingClientRect().top; if (Math.abs(dy) < 4) return;
     el.style.transition = 'none'; el.style.transform = `translateY(${dy}px)`; requestAnimationFrame(() => requestAnimationFrame(() => { el.style.transition = 'transform .45s cubic-bezier(.2,.8,.2,1)'; el.style.transform = ''; })); });
@@ -296,6 +296,10 @@ function weekDebt(T) {
   for (const d of E.range(ws, E.diffDays(T, ws))) { const v = E.dayView(S, d, T); if (v.unknown) continue; /* 1.6.26: "No registré" no suma ni resta (igual que weekBank) */ prior += v.target.kcal - v.actual.kcal; }
   const dv = E.dayView(S, T, T), today = dv.target.kcal - dv.eatenConfirmed.kcal;
   return { prior, today, week: prior + today };
+}
+function savedExtrasHtml() {
+  const l = S.settings.savedExtras || []; if (!l.length) return '';
+  return `<div class="sub" style="margin-bottom:4px">Guardadas (tocá para cargar los datos)</div><div class="row wrap" style="margin-bottom:8px">${l.map((x, i) => `<span class="row" style="gap:2px"><button class="s" data-a="xuse" data-i="${i}">${esc(x.n)} · ${r0(x.k + 7 * (x.a || 0))}</button><button class="s del" data-a="xdel" data-i="${i}" aria-label="Quitar">×</button></span>`).join('')}</div>`;
 }
 function debtCard(T) {
   const x = weekDebt(T), f = v => `${v < 0 ? '+' : ''}${r0(Math.abs(v))} kcal`;
@@ -458,9 +462,12 @@ function vHoy(T) {
     h += `</div>`;
   }
   // extras
-  h += `<h2>Extras</h2><div class="card">${dv.extras.map(x => `<div class="row sp"><span>${esc(x.name)} ${x.estimated ? '<span class="tag">estimado</span>' : ''}</span><span class="num">${r0(x.kcal)} kcal <button class="s del" data-a="delx" data-x="${x.id}">✕</button></span></div>`).join('') || '<div class="sub">Comida fuera del plan.</div>'}
+  h += `<h2>Extras</h2><div class="card">${dv.extras.map(x => `<div class="row sp"><span>${esc(x.name)} ${x.estimated ? '<span class="tag">estimado</span>' : ''}${x.lo && x.hi ? ` <span class="sub">(${r0(x.lo)}–${r0(x.hi)})</span>` : ''}${x.alc ? ` <span class="sub">· ${r0(x.alc)} g alcohol</span>` : ''}</span><span class="num">${r0(x.kcal)} kcal <button class="s del" data-a="delx" data-x="${x.id}">✕</button></span></div>`).join('') || '<div class="sub">Comida fuera del plan.</div>'}
     <div class="row wrap" style="margin-top:8px"><button class="s" data-a="quick" data-k="200">+200</button><button class="s" data-a="quick" data-k="500">+500</button><button class="s" data-a="quick" data-k="1000">+1.000</button><button class="s" data-a="custom">Personalizado</button></div>
-    <div id="customx" class="hidden"><label>Nombre</label><input id="xn" placeholder="Ej.: pizza"><div class="row"><div class="grow"><label>kcal</label><input id="xk" type="number"></div><div class="grow"><label>P</label><input id="xp" type="number"></div><div class="grow"><label>C</label><input id="xc" type="number"></div><div class="grow"><label>G</label><input id="xf" type="number"></div></div><button class="p s" style="margin-top:8px" data-a="addx">Añadir</button></div></div>`;
+    <div id="customx" class="hidden">${savedExtrasHtml()}<label>Nombre</label><input id="xn" placeholder="Ej.: pizza"><div class="row"><div class="grow"><label>kcal</label><input id="xk" type="number"></div><div class="grow"><label>P</label><input id="xp" type="number"></div><div class="grow"><label>C</label><input id="xc" type="number"></div><div class="grow"><label>G</label><input id="xf" type="number"></div></div><div class="row" style="margin-top:6px"><div class="grow"><label>Alcohol (g, +7 kcal/g)</label><input id="xa" type="text" inputmode="decimal"></div><div class="grow"><label>Rango mín kcal</label><input id="xlo" type="text" inputmode="decimal"></div><div class="grow"><label>Rango máx kcal</label><input id="xhi" type="text" inputmode="decimal"></div></div>
+    <label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input id="xe" type="checkbox" checked style="width:auto"> Estimado (comida fuera / sin etiqueta)</label>
+    <label style="display:flex;gap:8px;align-items:center;margin-top:6px"><input id="xs" type="checkbox" style="width:auto"> Guardar para reusar</label>
+    <button class="p s" style="margin-top:8px" data-a="addx">Añadir</button></div></div>`;
   if (d === T) h += debtCard(T);
   // Día ya cerrado: el saldo que queda incluyendo el cierre de hoy (1.5.34)
   if (d === T && dv.close) { const nx = E.addDays(d, 1), same = E.weekStart(nx) === E.weekStart(d), rest = same ? E.weekBank(S, nx, T) : 0;
@@ -776,7 +783,15 @@ document.addEventListener('click', async e => {
     case 'ignore': el.closest('.card').remove(); break;
     case 'quick': await emit('EXTRA', { date: d, id: uid(), name: `Extra rápido +${el.dataset.k}`, kcal: +el.dataset.k, p: +el.dataset.k * 0.15 / 4, c: +el.dataset.k * 0.45 / 4, f: +el.dataset.k * 0.4 / 9, estimated: true }); break;
     case 'custom': $('#customx').classList.toggle('hidden'); break;
-    case 'addx': { const k = +$('#xk').value; if (k > 0) $('#customx')?.classList.add('hidden'); else { toast('Indicá las kcal'); break; } await emit('EXTRA', { date: d, id: uid(), name: $('#xn').value || 'Comida', kcal: k, p: +$('#xp').value || 0, c: +$('#xc').value || 0, f: +$('#xf').value || 0 }); break; }
+    case 'addx': { const k0 = +($('#xk').value || '').replace(',', '.'); if (!(k0 > 0)) { toast('Indicá las kcal'); break; }
+      const num = id => +(($('#' + id)?.value || '').replace(',', '.')) || 0, al = num('xa'), k = k0 + 7 * al, lo = num('xlo'), hi = num('xhi'), est = !!$('#xe')?.checked;
+      const pl = { date: d, id: uid(), name: $('#xn').value || 'Comida', kcal: k, p: num('xp'), c: num('xc'), f: num('xf') };
+      if (est) pl.estimated = true; if (al > 0) pl.alc = al; if (lo > 0 && hi >= lo) { pl.lo = lo + 7 * al; pl.hi = hi + 7 * al; }
+      if ($('#xs')?.checked) { const nm = pl.name, list = (S.settings.savedExtras || []).filter(x => x.n !== nm); list.unshift({ n: nm, k: k0, p: pl.p, c: pl.c, f: pl.f, a: al, lo, hi }); await emit('SETTINGS', { savedExtras: list.slice(0, 20) }); }
+      $('#customx')?.classList.add('hidden'); await emit('EXTRA', pl); break; }
+    case 'xuse': { const x = (S.settings.savedExtras || [])[+el.dataset.i]; if (!x) break; const set = (id, v) => { const n = $('#' + id); if (n) n.value = v || ''; };
+      set('xn', x.n); set('xk', x.k); set('xp', x.p); set('xc', x.c); set('xf', x.f); set('xa', x.a); set('xlo', x.lo); set('xhi', x.hi); break; }
+    case 'xdel': { const i = +el.dataset.i; await emit('SETTINGS', { savedExtras: (S.settings.savedExtras || []).filter((_, j) => j !== i) }); break; }
     case 'delx': await emit('EXTRA_DEL', { date: d, id: el.dataset.x }); break;
     case 'ctx': el.classList.toggle('on'); break;
     case 'recalc': { let p = recProp(T); if (!p.hist.calibrable) { const p7 = E.rollingProposal(S, T, 7); if (p7.hist.calibrable) { p7.why.unshift('Todavía no hay 14 días completos: se usaron los últimos 7.'); p = p7; } } UI.proposal = p; render(); break; }
