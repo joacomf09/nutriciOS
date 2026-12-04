@@ -1,5 +1,5 @@
 import * as E from './engine.js';
-export const APP_VERSION = '1.6.42';
+export const APP_VERSION = '1.6.43';
 // ---------- actualización: compara con version.json publicado ----------
 const UPD = { latest: null, checking: false, dismissed: null };
 async function checkUpdate(manual = false) {
@@ -301,7 +301,7 @@ function debtCard(T) {
   const x = weekDebt(T), f = v => `${v < 0 ? '+' : ''}${r0(Math.abs(v))} kcal`;
   return `<div class="card" id="debtcard"><div class="row sp"><span>Restantes hoy</span><b class="num dt-today">${x.today >= 0 ? r0(x.today) + ' kcal' : 'pasado ' + r0(-x.today) + ' kcal'}</b></div>
     <div class="row sp" style="margin-top:6px"><span>Restantes de la semana</span><b class="num dt-week" style="color:var(--acc)">${x.week >= 0 ? r0(x.week) + ' kcal' : 'pasado ' + r0(-x.week) + ' kcal'}</b></div>
-    <div class="sub" style="margin-top:6px">Desde el lunes: lo que faltó suma y lo que te pasaste resta (incluye hoy). De días anteriores: ${Math.abs(x.prior) < 1 ? 'al día' : x.prior > 0 ? 'te faltaron ' + r0(x.prior) + ' kcal (se suman)' : 'te pasaste ' + r0(-x.prior) + ' kcal (se restan)'}.</div><div class="sub dt-live" style="margin-top:4px;color:var(--acc);display:none"></div></div>`;
+    <div class="sub" style="margin-top:6px">Desde el lunes: lo que faltó suma y lo que te pasaste resta (incluye hoy). De días anteriores: ${Math.abs(x.prior) < 1 ? 'al día' : x.prior > 0 ? 'te faltaron ' + r0(x.prior) + ' kcal (se suman)' : 'te pasaste ' + r0(-x.prior) + ' kcal (se restan)'}.</div><div class="sub dt-ifok" style="margin-top:4px">Si hoy cerrás justo en la meta, la semana queda ${Math.abs(x.prior) < 1 ? 'al día' : x.prior > 0 ? 'con ' + r0(x.prior) + ' kcal por comer' : r0(-x.prior) + ' kcal pasada'}.</div><div class="sub dt-live" style="margin-top:4px;color:var(--acc);display:none"></div></div>`;
 }
 
 function yesterdayItems(d, mid, T) {
@@ -318,18 +318,20 @@ function foodFreq(T) {
     for (const m of v.meals) if (m.touched && !['skipped', 'unknown'].includes(m.status)) { const pl = new Set(m.planned.filter(i => i.qty > 0).map(i => i.foodId)); for (const i of m.actualItems) if (i.qty > 0 && !pl.has(i.foodId)) c[i.foodId] = (c[i.foodId] || 0) + 1; } }
   FREQ = { key, list: Object.entries(c).filter(([id]) => S.foods[id]).sort((x, y) => y[1] - x[1]).slice(0, 8).map(([id]) => id) }; return FREQ.list;
 }
-function addOptions(T) {
+const nrm = s => (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+function addOptions(T, q) {
   const fav = foodFreq(T), all = Object.entries(S.foods).sort((a, b) => a[1].name.localeCompare(b[1].name));
   const opt = id => `<option value="${id}">${esc(S.foods[id].name)}</option>`;
+  // 1.6.43: con texto, se reconstruye la lista (iOS ignora option.hidden); cada palabra debe aparecer en el nombre, en cualquier orden
+  if (q && q.trim()) { const ws = nrm(q).split(/\s+/).filter(Boolean).map(w => w.length >= 5 ? w.slice(0, -1) : w), hit = all.filter(([id, f]) => ws.every(w => nrm(f.name).includes(w)));
+    return hit.length ? hit.map(([id]) => opt(id)).join('') : '<option value="">Sin resultados</option>'; }
   return (fav.length ? `<optgroup label="Frecuentes">${fav.map(opt).join('')}</optgroup><optgroup label="Todos">` : '') + all.map(([id]) => opt(id)).join('') + (fav.length ? '</optgroup>' : '');
 }
 document.addEventListener('input', e => {
   if (!e.target.matches('.addsearch')) return;
-  const q = e.target.value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''), sel = document.getElementById('addf-' + e.target.dataset.m); if (!sel) return;
-  let first = null; const seen = new Set();
-  for (const o of sel.options) { const n = o.textContent.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); const show = !q || n.includes(q);
-    o.hidden = !show || (q && seen.has(o.value)); if (show) { if (!first && !(q && seen.has(o.value))) first = o; seen.add(o.value); } }
-  if (first) { sel.value = first.value; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+  const sel = document.getElementById('addf-' + e.target.dataset.m); if (!sel) return;
+  sel.innerHTML = addOptions(UI.day || todayStr(), e.target.value);
+  if (sel.options.length) { sel.selectedIndex = 0; sel.dispatchEvent(new Event('change', { bubbles: true })); }
 });
 
 // ---------- escáner de código de barras + Open Food Facts (1.5.51) ----------
@@ -433,7 +435,7 @@ function vHoy(T) {
     const open = UI.open[d + m.id];
     const mt = (E.versionAt(S, d).meals.find(x => x.id === m.id) || {}).time || MEAL_TIME[m.id];
     const cdn = d === T && m.status === 'pending' ? countdown(mt) : '';
-    h += `<div class="card" data-meal="${m.id}"><div class="meal"><div class="chk ${off ? 'off' : ''}" data-a="toggle" data-m="${m.id}">${off ? '' : '✓'}</div>
+    h += `<div class="card${m.status === 'skipped' ? ' skipd' : ''}" data-meal="${m.id}"><div class="meal"><div class="chk ${off ? 'off' : ''}" data-a="toggle" data-m="${m.id}">${off ? '' : '✓'}</div>
       <div class="grow"><div class="row sp"><h3>${esc(m.name)}</h3><span class="num sub">${r0(off ? m.plannedTot.kcal : m.actualTot.kcal)} kcal</span></div>
       ${hint && hint.mealId === m.id && !open
         ? `<div class="sub">${m.actualItems.filter(it => it.qty > 0).map(it => `<div>${qtyLabel(it)} ${esc(S.foods[it.foodId]?.name.split(',')[0].toLowerCase())}</div>${it.role === 'carb' ? hintFor(m, it.foodId) : ''}`).join('')}${hintRest()}</div>`
