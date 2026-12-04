@@ -1,5 +1,5 @@
 import * as E from './engine.js';
-export const APP_VERSION = '1.6.41';
+export const APP_VERSION = '1.6.42';
 // ---------- actualización: compara con version.json publicado ----------
 const UPD = { latest: null, checking: false, dismissed: null };
 async function checkUpdate(manual = false) {
@@ -110,6 +110,8 @@ const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${Stri
 const DOW = ['lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom'];
 const MON = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const dLabel = s => { const d = E.toDate(s); return `${DOW[(d.getUTCDay() + 6) % 7]} ${d.getUTCDate()} ${MON[d.getUTCMonth()]}`; };
+// 1.6.42: opciones de proteína = las guardadas en el plan + todo alimento marcado `prot` (un alimento proteico nuevo aparece solo en la lista)
+const protChoices = pl => !pl.choices ? null : pl.role === 'carb' ? pl.choices : [...pl.choices, ...Object.entries(S.foods).filter(([id, f]) => f.prot && !pl.choices.includes(id)).sort((x, y) => x[1].name.localeCompare(y[1].name)).map(([id]) => id)];
 const foodUnit = id => id !== 'pb2' && S.foods[id]?.unitG ? (S.foods[id].unitName || 'u') : 'g';
 const unitLbl = id => ML.includes(id) ? 'ml' : foodUnit(id);
 const ML = ['icetea', 'limonada', 'naranjab', 'jugoantiox', 'jugopina', 'jugomerc']; // bebidas: se anotan en ml (1 ml ≈ 1 g) y el stepper va de a 50
@@ -441,8 +443,8 @@ function vHoy(T) {
       h += `<div class="items" data-k="${d + m.id}" style="margin-top:10px">`;
       m.actualItems.forEach((it, i) => {
         const x = drok && dr.rows[i] || {}; const fid = x.food || it.foodId, qv = x.qty !== undefined ? x.qty : it.qty, gone = !!x.gone;
-        const pl = m.planned.find(p => p.choices ? p.choices.includes(it.foodId) : p.foodId === it.foodId);
-        const sel = pl?.choices ? `<select data-f="food" data-i="${i}" data-o="${it.foodId}" data-r="${pl.role || ''}">${pl.choices.map(c => `<option value="${c}" ${c === fid ? 'selected' : ''}>${esc(S.foods[c].name)}</option>`).join('')}</select>` : `<span>${esc(S.foods[it.foodId].name)}</span>`;
+        const pl = m.planned.find(p => p.choices ? protChoices(p).includes(it.foodId) : p.foodId === it.foodId);
+        const sel = pl?.choices ? `<select data-f="food" data-i="${i}" data-o="${it.foodId}" data-r="${pl.role || ''}">${protChoices(pl).map(c => `<option value="${c}" ${c === fid ? 'selected' : ''}>${esc(S.foods[c].name)}</option>`).join('')}</select>` : `<span>${esc(S.foods[it.foodId].name)}</span>`;
         const stp = it.unit === 'u' ? (['scoop', 'rodaja'].includes(S.foods[it.foodId].unitName) ? 0.5 : 1) : (ML.includes(it.foodId) ? 50 : it.foodId === 'pb2' ? 6 : 5);
         h += `<div class="swipe${gone ? ' gone' : ''}" data-i="${i}"${gone ? ' style="display:none"' : ''}><div class="swbg" aria-hidden="true">${TRASH}${TRASH}</div><div class="it swc" style="grid-template-columns:1fr auto">${sel}<div class="step"><button type="button" data-a="stp" data-i="${i}" data-s="${-stp}" aria-label="Menos">−</button><input type="text" inputmode="decimal" data-f="qty" data-i="${i}" data-o="${it.qty}" value="${qv}" step="${stp}" aria-label="Cantidad"><button type="button" data-a="stp" data-i="${i}" data-s="${stp}" aria-label="Más">+</button></div></div></div>`;
       });
@@ -687,6 +689,7 @@ function vAjustes(T) {
     <div class="row"><div class="grow"><label>Los valores son</label><select id="nf-base"><option value="100">por 100 g</option><option value="portion">por porción</option></select></div><div class="grow"><label>Porción (g)</label><input id="nf-pg" type="text" inputmode="decimal" placeholder="ej. 12"></div></div>
     <div class="row">${['kcal', 'p', 'c', 'f'].map(k => `<div class="grow"><label>${{ kcal: 'kcal', p: 'Prot g', c: 'Carb g', f: 'Grasa g' }[k]}</label><input id="nf-${k}" type="text" inputmode="decimal" step="0.1"></div>`).join('')}</div>
     <label>Nombre de la porción (opcional)</label><input id="nf-un" placeholder="cda, scoop, rebanada…">
+    <label>Tipo</label><select id="nf-type"><option value="auto">Automático (proteína si tiene ≥15 g de proteína/100 g y pocos carbos)</option><option value="prot">Proteína (carne, pescado…): aparece en las opciones de almuerzo y cena</option><option value="no">Otro</option></select>
     <button class="p s" style="margin-top:10px" data-a="newFood">Guardar alimento</button></div>
   <div class="card"><h3>Alimentos</h3><div class="sub">Valores por 100 g. Editá con los de tus etiquetas.</div>${Object.entries(S.foods).map(([id, fd]) => `<details style="margin:8px 0"><summary>${esc(fd.name)} <small class="m">${fd.per100.kcal} kcal${fd.unitG ? ` · ${fd.unitName} = ${fd.unitG} g` : ''}</small></summary>
     <div class="row">${['kcal', 'p', 'c', 'f'].map(k => `<div class="grow"><label>${k.toUpperCase()}</label><input type="text" inputmode="decimal" data-food="${id}" data-k="${k}" value="${fd.per100[k]}"></div>`).join('')}${fd.unitG ? `<div class="grow"><label>g/${esc(fd.unitName)}</label><input type="number" data-food="${id}" data-k="unitG" value="${fd.unitG}"></div>` : ''}</div>
@@ -819,6 +822,8 @@ document.addEventListener('click', async e => {
       const k = byPortion ? 100 / pg : 1; const per100 = { kcal: E.round(v('kcal') * k, 1), p: E.round((v('p') || 0) * k, 1), c: E.round((v('c') || 0) * k, 1), f: E.round((v('f') || 0) * k, 1) };
       const id = 'u_' + name.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '_').slice(0, 30) + '_' + Date.now().toString(36).slice(-4);
       const food = { name, per100, src: ($('#nf-name').dataset.src || 'usuario') + ' ' + T }; if (pg > 0) { food.unitG = pg; food.unitName = $('#nf-un').value.trim() || 'porción'; }
+      const ty = ($('#nf-type') || {}).value || 'auto';
+      if (ty === 'prot' || (ty === 'auto' && per100.p >= 15 && per100.c <= 5 && per100.kcal <= 300)) food.prot = true;
       await emit('FOOD', { id, food }); $('#nf-name').dataset.src = ''; toast('Alimento guardado'); break; }
     case 'scanStart': scanStart(); break;
     case 'scanStop': scanStop(); break;
