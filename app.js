@@ -1,5 +1,5 @@
 import * as E from './engine.js';
-export const APP_VERSION = '1.6.47';
+export const APP_VERSION = '1.6.48';
 // ---------- actualización: compara con version.json publicado ----------
 const UPD = { latest: null, checking: false, dismissed: null };
 async function checkUpdate(manual = false) {
@@ -1207,15 +1207,8 @@ async function migrate() {
   }
   // 1.6.34 (pedido del usuario el 25-11, "carga en la app"): el pan del desayuno pasa de 2 rebanadas de pan 5 semillas (80 g) a 3 rebanadas
   // del pan alemán Ketterer (25 g c/u), hoy y versiones futuras (patrón de mig1551). Solo si el desayuno todavía lleva pan5s.
-  if (!S.settings.mig1634) {
-    const list = [], dates = [...new Set([T, ...S.versions.filter(v => v.effectiveFrom > T).map(v => v.effectiveFrom)])];
-    for (const d of dates) { const meals = JSON.parse(JSON.stringify(E.versionAt(S, d).meals)); const de = meals.find(m => m.id === 'desayuno');
-      if (de && de.items.some(i => i.foodId === 'pan5s') && !de.items.some(i => i.foodId === 'vollkorn')) {
-        de.items = de.items.map(i => i.foodId === 'pan5s' ? { foodId: 'vollkorn', qty: 3, unit: 'u', role: 'fixed' } : i);
-        list.push(['VERSION', { id: 'v' + (S.versions.length + list.length + 1), effectiveFrom: d, meals, reason: 'Desayuno: pan alemán Ketterer (3 rebanadas de 25 g) en lugar de 2 rebanadas de pan 5 semillas' }]); } }
-    list.push(['SETTINGS', { mig1634: true }]);
-    await emitMany(list);
-  }
+  // (1.6.48: ya no cambia el plan; el desayuno vuelve al pan 5 semillas por mig1648. Solo deja el flag para no repetirse.)
+  if (!S.settings.mig1634) await emit('SETTINGS', { mig1634: true });
   // 1.6.40 (pedido del usuario el 2-12): "Jugo Mercadona (promedio)" precargado en 100 ml en desayuno, almuerzo, intra y cena, hoy y versiones futuras
   // (patrón de mig1634). Reemplaza el naranjab de 100 ml que ya llevan desayuno e intra y se agrega al final de almuerzo y cena. Solo cambia lo que falte.
   if (!S.settings.mig1640) {
@@ -1226,6 +1219,17 @@ async function migrate() {
         if (k >= 0) m.items[k] = j; else m.items.push(j); ch = true; }
       if (ch) list.push(['VERSION', { id: 'v' + (S.versions.length + list.length + 1), effectiveFrom: d, meals, reason: 'Jugo Mercadona (promedio) 100 ml en desayuno, almuerzo, intra y cena' }]); }
     list.push(['SETTINGS', { mig1640: true }]);
+    await emitMany(list);
+  }
+  // 1.6.48 (pedido del usuario el 5-12): vuelve el pan 5 semillas Hacendado como pan por defecto del desayuno, 2 rebanadas de 40 g (80 g),
+  // en lugar de las 3 rebanadas del pan alemán Ketterer. Hoy y versiones futuras (patrón de mig1640). Solo si el desayuno lleva vollkorn y no pan5s.
+  if (!S.settings.mig1648) {
+    const list = [], dates = [...new Set([T, ...S.versions.filter(v => v.effectiveFrom > T).map(v => v.effectiveFrom)])];
+    for (const d of dates) { const meals = JSON.parse(JSON.stringify(E.versionAt(S, d).meals)); const de = meals.find(m => m.id === 'desayuno');
+      if (de && de.items.some(i => i.foodId === 'vollkorn') && !de.items.some(i => i.foodId === 'pan5s')) {
+        de.items = de.items.map(i => i.foodId === 'vollkorn' ? { foodId: 'pan5s', qty: 2, unit: 'u', role: 'fixed' } : i);
+        list.push(['VERSION', { id: 'v' + (S.versions.length + list.length + 1), effectiveFrom: d, meals, reason: 'Desayuno: pan 5 semillas Hacendado otra vez por defecto, 2 rebanadas de 40 g (80 g)' }]); } }
+    list.push(['SETTINGS', { mig1648: true }]);
     await emitMany(list);
   }
   // 1.6.4: aceite de oliva por defecto 3 g en toda comida que lo lleve (pedido del usuario el 20-10, "de ahora en más": hoy y versiones futuras)
