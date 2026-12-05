@@ -1,5 +1,5 @@
 import * as E from './engine.js';
-export const APP_VERSION = '1.6.46';
+export const APP_VERSION = '1.6.47';
 // ---------- actualización: compara con version.json publicado ----------
 const UPD = { latest: null, checking: false, dismissed: null };
 async function checkUpdate(manual = false) {
@@ -658,7 +658,10 @@ function vPlan(T) {
       <div class="row" style="margin-top:6px"><div class="grow"><label>Desde</label><input type="date" data-phf="${i}" value="${p.from}" ${i === 0 ? 'disabled' : ''}></div><div class="grow"><label>Hasta</label><input type="date" data-pht="${i}" value="${to}"></div></div><div class="sub" style="margin-top:4px">≈ ${wk} semanas</div></div>`; }).join('') +
   `<div class="row wrap" style="margin-top:10px"><button class="p s" data-a="savePhases">Guardar fases</button><button class="s" data-a="addPhase">+ Añadir fase</button></div><div class="sub" style="margin-top:6px">El "hasta" de una fase mueve el "desde" de la siguiente. El último "hasta" es el fin del plan (viaje).</div></div>`;
   h += `<h2>Límite de salida</h2><div class="card"><div class="sub" style="margin-bottom:6px">Si durante el volumen tu % de grasa Withings sube ${S.settings.exitFatPoints} puntos sobre tu punto de partida, la app te propone pasar a mantenimiento (vos aprobás). Usa la mediana de las últimas 8 mediciones para no reaccionar a un día suelto.</div><div class="sub">Grasa Withings base ${fat.baseline == null ? '—' : E.round(fat.baseline, 1) + ' %'} · actual ${fat.current == null ? `— (faltan ${8 - fat.n} lecturas)` : E.round(fat.current, 1) + ' %'} · límite +${S.settings.exitFatPoints} puntos ${fat.exitTriggered ? '<b style="color:var(--warn)">ALCANZADO</b>' : ''}</div></div>`;
-  h += `<h2>Versiones</h2><div class="card">${S.versions.slice().reverse().map(x => `<div class="row sp" style="margin:6px 0"><div><b>${esc(x.id)}</b> <small class="m">${dLabel(x.effectiveFrom)} · ${r0(E.mealsTotal(S.foods, x.meals).kcal)} kcal</small><div class="sub">${esc(x.reason || '')}</div></div>${x.id !== v.id ? `<button class="s" data-a="rollback" data-v="${x.id}">Volver</button>` : '<span class="tag ok">vigente</span>'}</div>`).join('')}</div>`;
+  // 1.6.46: cada versión muestra cuánto cambió (kcal y proteína) contra la anterior; con los alimentos actuales
+  const vl = S.versions.map((x, i) => { const t = E.mealsTotal(S.foods, x.meals), pt = i ? E.mealsTotal(S.foods, S.versions[i - 1].meals) : null; return { x, t, d: pt ? { k: t.kcal - pt.kcal, p: t.p - pt.p } : null }; }).reverse();
+  const dTag = d => !d ? '' : (Math.abs(d.k) < 1 && Math.abs(d.p) < 0.5) ? ' · <span class="sub">sin cambio</span>' : ` · <b style="color:${d.k > 0 ? 'var(--warn)' : 'var(--acc)'}">${d.k > 0 ? '+' : ''}${r0(d.k)} kcal</b> <span class="sub">P ${d.p > 0 ? '+' : ''}${r0(d.p)}</span>`;
+  h += `<h2>Versiones</h2><div class="card">${vl.map(({ x, t, d }) => `<div class="row sp" style="margin:6px 0"><div><b>${esc(x.id)}</b> <small class="m">${dLabel(x.effectiveFrom)} · ${r0(t.kcal)} kcal${dTag(d)}</small><div class="sub">${esc(x.reason || '')}</div></div>${x.id !== v.id ? `<button class="s" data-a="rollback" data-v="${x.id}">Volver</button>` : '<span class="tag ok">vigente</span>'}</div>`).join('')}</div>`;
   return h;
 }
 
