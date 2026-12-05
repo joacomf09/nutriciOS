@@ -1,5 +1,5 @@
 import * as E from './engine.js';
-export const APP_VERSION = '1.6.45';
+export const APP_VERSION = '1.6.46';
 // ---------- actualización: compara con version.json publicado ----------
 const UPD = { latest: null, checking: false, dismissed: null };
 async function checkUpdate(manual = false) {
@@ -256,10 +256,11 @@ function liveDebt(card, m) {
   const el = document.querySelector('#debtcard'); if (!el) return;
   const dv0 = E.dayView(S, T, T), mm = dv0.meals.find(x => x.id === m.id); if (!mm) return;
   const base = dv0.eatenConfirmed.kcal - (['confirmed', 'edited', 'replaced'].includes(mm.status) ? mm.actualTot.kcal : 0);
-  const pk = E.sumItems(S.foods, panelItems(card, mm).filter(it => it.qty > 0)).kcal;
+  const pkm = E.sumItems(S.foods, panelItems(card, mm).filter(it => it.qty > 0)), pk = pkm.kcal;
   const today = dv0.target.kcal - (base + pk), prior = weekDebt(T).prior, week = prior + today;
   const f = v => v >= 0 ? r0(v) + ' kcal' : 'pasado ' + r0(-v) + ' kcal';
   el.querySelector('.dt-today').textContent = f(today); el.querySelector('.dt-week').textContent = f(week);
+  const pe = el.querySelector('.dt-prot'); if (pe) pe.textContent = protHint(protProj(dv0, m.id) + pkm.p, dv0.target.p);
   const n = el.querySelector('.dt-live'); n.style.display = ''; n.textContent = `Incluye lo que estás armando en ${mm.name.split(' (')[0]} (${r0(pk)} kcal, sin guardar).`;
 }
 function liveHint(card) {
@@ -343,11 +344,23 @@ function savedExtrasHtml() {
   const l = S.settings.savedExtras || []; if (!l.length) return '';
   return `<div class="sub" style="margin-bottom:4px">Guardadas (tocá para cargar los datos)</div><div class="row wrap" style="margin-bottom:8px">${l.map((x, i) => `<span class="row" style="gap:2px"><button class="s" data-a="xuse" data-i="${i}">${esc(x.n)} · ${r0(x.k + 7 * (x.a || 0))}</button><button class="s del" data-a="xdel" data-i="${i}" aria-label="Quitar">×</button></span>`).join('')}</div>`;
 }
+// 1.6.46: proteína proyectada del día = lo comido + lo planificado de las comidas pendientes (y, en vivo, lo que hay en el panel abierto)
+function protHint(proj, tgt) {
+  const gap = tgt - proj; if (!(gap >= 15)) return '';
+  const F = S.foods, o = [];
+  const cas = F.caseina, cp = cas?.unitG ? cas.unitG * cas.per100.p / 100 : 0; if (cp > 0) o.push(`${E.round(Math.ceil(gap / cp * 2) / 2, 1)} scoop de caseína`);
+  const hu = F.huevo, hp = hu?.unitG ? hu.unitG * hu.per100.p / 100 : 0; if (hp > 0) o.push(`${Math.ceil(gap / hp)} huevos`);
+  const po = F.pollo; if (po?.per100.p > 0) o.push(`${Math.ceil(gap / po.per100.p * 10) * 10} g de pechuga cruda`);
+  return `Proteína proyectada hoy: ${r0(proj)} g de ${r0(tgt)}. Faltan ~${r0(gap)} g (${o.join(' · ')}).`;
+}
+function protProj(dv, skipId) { const own = skipId ? dv.meals.find(x => x.id === skipId) : null, ownEaten = own && ['confirmed', 'edited', 'replaced'].includes(own.status) ? own.actualTot.p : 0;
+  return dv.eatenConfirmed.p - ownEaten + dv.meals.filter(x => x.id !== skipId && ['pending', 'assumed'].includes(x.status)).reduce((s, x) => s + x.plannedTot.p, 0); }
 function debtCard(T) {
   const x = weekDebt(T), f = v => `${v < 0 ? '+' : ''}${r0(Math.abs(v))} kcal`;
   return `<div class="card" id="debtcard"><div class="row sp"><span>Restantes hoy</span><b class="num dt-today">${x.today >= 0 ? r0(x.today) + ' kcal' : 'pasado ' + r0(-x.today) + ' kcal'}</b></div>
     <div class="row sp" style="margin-top:6px"><span>Restantes de la semana</span><b class="num dt-week" style="color:var(--acc)">${x.week >= 0 ? r0(x.week) + ' kcal' : 'pasado ' + r0(-x.week) + ' kcal'}</b></div>
-    <div class="sub" style="margin-top:6px">Desde el lunes: lo que faltó suma y lo que te pasaste resta (incluye hoy). De días anteriores: ${Math.abs(x.prior) < 1 ? 'al día' : x.prior > 0 ? 'te faltaron ' + r0(x.prior) + ' kcal (se suman)' : 'te pasaste ' + r0(-x.prior) + ' kcal (se restan)'}.</div><div class="sub dt-ifok" style="margin-top:4px">Si hoy cerrás justo en la meta, la semana queda ${Math.abs(x.prior) < 1 ? 'al día' : x.prior > 0 ? 'con ' + r0(x.prior) + ' kcal por comer' : r0(-x.prior) + ' kcal pasada'}.</div><div class="sub dt-live" style="margin-top:4px;color:var(--acc);display:none"></div></div>`;
+    <div class="sub" style="margin-top:6px">Desde el lunes: lo que faltó suma y lo que te pasaste resta (incluye hoy). De días anteriores: ${Math.abs(x.prior) < 1 ? 'al día' : x.prior > 0 ? 'te faltaron ' + r0(x.prior) + ' kcal (se suman)' : 'te pasaste ' + r0(-x.prior) + ' kcal (se restan)'}.</div><div class="sub dt-prot" style="margin-top:4px;color:var(--warn)">${(() => { const dv = E.dayView(S, T, T); return dv.close ? '' : protHint(protProj(dv), dv.target.p); })()}</div>
+    <div class="sub dt-ifok" style="margin-top:4px">Si hoy cerrás justo en la meta, la semana queda ${Math.abs(x.prior) < 1 ? 'al día' : x.prior > 0 ? 'con ' + r0(x.prior) + ' kcal por comer' : r0(-x.prior) + ' kcal pasada'}.</div><div class="sub dt-live" style="margin-top:4px;color:var(--acc);display:none"></div></div>`;
 }
 
 function yesterdayItems(d, mid, T) {
@@ -438,7 +451,7 @@ function vHoy(T) {
   if (pend.length) {
     const p = pend[pend.length - 1];
     h += `<div class="card hi"><h3>¿${p === E.addDays(T, -1) ? 'Ayer' : dLabel(p)} comiste el plan?</h3><div class="sub">${pend.length > 1 ? `${pend.length} días sin cerrar. ` : ''}Solo los días cerrados cuentan para calibrar.</div>
-    <div class="row wrap" style="margin-top:10px"><button class="p" data-a="close" data-d="${p}" data-v="all_plan">✓ Sí, todo</button><button data-a="gotoday" data-d="${p}">✎ Con cambios</button><button data-a="close" data-d="${p}" data-v="not_logged">✗ No registré</button></div></div>`;
+    <div class="row wrap" style="margin-top:10px"><button class="p" data-a="gotoday" data-d="${p}">✎ Revisar y cerrar</button><button data-a="close" data-d="${p}" data-v="not_logged">✗ No registré</button></div></div>`;
   }
   if (d === T) h += goalBanner(T, dv.eatenConfirmed, dv.target);
   // peso
