@@ -340,4 +340,15 @@ t('1.6.49: syncSauce y compensación de panqueques bajan la salsa con la pasta; 
   const sin = [{ foodId: 'arroz', qty: 90, unit: 'g', role: 'carb' }, { foodId: 'tomate', qty: 100, unit: 'g', role: 'fixed' }];
   assert.equal(E.syncSauce(sin), false); assert.equal(sin[1].qty, 100);
 });
+
+t('glucógeno 1.6.51: un salto en los primeros días de la ventana se corrige y uno anterior a la ventana no lo tapa', () => {
+  const T = '2026-12-28', start = E.addDays(T, -13); // ventana de 14 días: empieza en x = 21
+  const ex = (d, x) => { const c = (x >= 10 ? 150 : 0) + (x >= 22 ? 100 : 0); return c ? [{ type: 'EXTRA', payload: { date: d, id: 'c' + x, name: 'carbos', kcal: c * 4, p: 0, c, f: 0 } }] : []; };
+  const s = mk136(T, x => 78 + (x < 22 ? 0 : Math.min(4, x - 21) * 0.15), () => 18.5, ex);
+  const h = E.rollingProposal(s, T, 14).hist;
+  assert.equal(h.carbJump.date, E.addDays(start, 1)); assert.ok(Math.abs(h.carbJump.kg - 0.6) < 0.05);
+  assert.ok(Math.abs(h.slopeWeek) < 0.05, `pendiente corregida ${h.slopeWeek}`);
+  const h21 = E.rollingProposal(s, T, 21).hist;
+  assert.equal(h21.carbJump.date, E.addDays(start, 1), 'la ventana de 21 días ve el mismo salto');
+});
 console.log(`\n${n} pruebas OK`);

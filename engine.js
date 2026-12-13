@@ -626,16 +626,28 @@ export function rollingProposal(state, today, days = 21, opts = {}) {
   const mean = a => { const b = a.filter(x => x != null); return b.length ? b.reduce((s, x) => s + x, 0) / b.length : null; };
   // Se toma el día con mayor salto (media 3 días vs 7 previos). Los pesos desde ese día se corrigen restando
   // el agua/glucógeno estimado: glycoKgPerG kg por g/día de aumento (tope glycoMaxKg), en rampa de 4 días.
-  let jump = null;
-  for (const d of range(start, days)) {
+  // 1.6.51: se evalúan saltos desde 6 días antes de la ventana, de mayor a menor, y se agrupan por evento (días vecinos).
+  // Un evento que terminó de cargar antes de la ventana (4 días o más antes del inicio) no mueve la pendiente y se ignora;
+  // cada uno de los demás descuenta su agua con su rampa. Antes solo se miraba el salto mayor: si caía al inicio se
+  // descartaba sin mirar otro posterior, y un salto real en los primeros días de la ventana se leía como peso.
+  const cands = [];
+  for (const d of range(addDays(start, -6), days + 6)) {
     const preA = range(addDays(d, -7), 7).map(carbOf), postA = range(d, 3).map(carbOf);
     if (preA.filter(x => x != null).length < 4 || postA.some(x => x == null)) continue; // 1.6.28: un solo día alto (o días sin registrar) no es un salto sostenido
     const pre = mean(preA), post = mean(postA);
-    if (pre != null && post != null && post - pre >= (P.carbJumpG ?? 50) && (!jump || post - pre > jump.post - jump.pre)) jump = { date: d, pre: round(pre), post: round(post) };
+    if (pre != null && post != null && post - pre >= (P.carbJumpG ?? 50)) cands.push({ date: d, pre: round(pre), post: round(post), diff: post - pre });
   }
-  if (jump && jump.date <= addDays(start, 3)) jump = null; // el salto ocurrió antes/al inicio de la ventana: el glucógeno ya estaba lleno
-  if (jump) jump.kg = round(Math.min(P.glycoMaxKg ?? 1, (jump.post - jump.pre) * (P.glycoKgPerG ?? 0.006)), 2);
-  const adjKg = p => { if (!jump || p.date < jump.date) return p.kg; return p.kg - jump.kg * Math.min(1, (diffDays(p.date, jump.date) + 1) / 4); };
+  cands.sort((a, b) => b.diff - a.diff);
+  const jumps = [], seen = [];
+  for (const c of cands) {
+    if (seen.some(x => Math.abs(diffDays(c.date, x)) <= 6)) continue;
+    seen.push(c.date);
+    if (c.date < addDays(start, -3)) continue;
+    jumps.push({ date: c.date, pre: c.pre, post: c.post, kg: round(Math.min(P.glycoMaxKg ?? 1, c.diff * (P.glycoKgPerG ?? 0.006)), 2) });
+  }
+  jumps.sort((a, b) => (a.date < b.date ? -1 : 1));
+  const jump = jumps.length ? jumps.reduce((a, b) => (b.kg > a.kg ? b : a)) : null; // el mayor, para mostrar
+  const adjKg = p => p.kg - jumps.reduce((s, j) => s + (p.date < j.date ? 0 : j.kg * Math.min(1, (diffDays(p.date, j.date) + 1) / 4)), 0);
   const sd = theilSen(pts.map(p => ({ x: diffDays(p.date, end), y: adjKg(p) })));
   const slopeWeek = sd == null ? null : sd * 7;
   // Grasa (Withings): pendiente de masa grasa en kg/sem dentro de la ventana
@@ -679,7 +691,7 @@ export function rollingProposal(state, today, days = 21, opts = {}) {
   const rawDelta = ok ? round(delta) : null;
   const why = [`Últimos ${days} días (${start} → ${end}): ${closed.length} cerrados, ${pts.length} con pesaje.`];
   if (intake != null) why.push(`Comiste ${round(intake)} kcal/día${estDays ? ` (${estDays} ${estDays === 1 ? "día" : "días"} con comida estimada ${estDays === 1 ? "pesa" : "pesan"} la mitad)` : ''}; peso ${slopeWeek == null ? '—' : (slopeWeek >= 0 ? '+' : '') + round(slopeWeek, 2) + ' kg/sem'}.`);
-  if (jump) why.push(`Subiste carbos el ${jump.date} (${jump.pre} → ${jump.post} g/día): se descuentan ~${jump.kg} kg de agua/glucógeno.`);
+  for (const j of jumps) why.push(`Subiste carbos el ${j.date} (${j.pre} → ${j.post} g/día): se descuentan ~${j.kg} kg de agua/glucógeno.`);
   if (ok) why.push(`Gasto según estos datos ${round(implied)}; la app pasa de ${round(tdee0)} a ${tdee} kcal${persist ? ' (dato repetido 2 ventanas seguidas: se toma completo)' : ''}.`);
   if (fatWeek != null) why.push(`Masa grasa (Withings): ${fatWeek >= 0 ? '+' : ''}${round(fatWeek, 2)} kg/sem.`);
   if (!ok) { delta = 0; reason = 'Sin cambio: ' + reasons.join('; ') + '.'; }
