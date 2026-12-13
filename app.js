@@ -1,5 +1,5 @@
 import * as E from './engine.js';
-export const APP_VERSION = '1.6.49';
+export const APP_VERSION = '1.6.50';
 // ---------- actualización: compara con version.json publicado ----------
 const UPD = { latest: null, checking: false, dismissed: null };
 async function checkUpdate(manual = false) {
@@ -96,6 +96,8 @@ async function emit(type, payload) {
   const ev = { seq: EVENTS.length + 1, id: uid(), ts: new Date().toISOString(), type, payload, v: 1 };
   EVENTS.push(ev); E.reduce(S, ev); await saveEvent(ev); render();
 }
+// 1.6.50: relee el log desde IndexedDB (por si otra pestaña o una importación lo cambió) y rehace el estado
+async function reloadFromDB() { try { const evs = (await loadEvents()).sort((a, b) => a.seq - b.seq); if (evs.length >= EVENTS.length) { EVENTS = evs; S = E.replay(EVENTS); } } catch {} }
 async function emitMany(list) {
   for (const [type, payload] of list) { const ev = { seq: EVENTS.length + 1, id: uid(), ts: new Date().toISOString(), type, payload, v: 1 }; EVENTS.push(ev); E.reduce(S, ev); await saveEvent(ev); }
   render();
@@ -608,7 +610,9 @@ function vSemana(T) {
   if (p) {
     const dec = S.decisions[p.id], d = p.deltaKcal, why = p.why.slice(1);
     h += `<h2>Ajuste</h2><div class="card ${d && !dec ? 'hi' : ''}"><div class="row sp"><div><div class="big" style="font-size:34px;line-height:1">${!h14.calibrable ? 'Sin datos' : d > 0 ? 'Subir ' + fmtS(d) : d < 0 ? 'Bajar ' + fmtS(d) : 'Mantener'}</div>
-      <div class="sub">${h14.calibrable ? `Recomendación de hoy · gasto estimado ${r0(h14.tdee)} kcal · últimos ${p.rolling} días` : `Faltan días cerrados o pesajes en los últimos ${p.rolling} días`}</div></div></div>`;
+      <div class="sub">${h14.calibrable ? `Recomendación de hoy · gasto estimado ${r0(h14.tdee)} kcal · últimos ${p.rolling} días` : `Faltan días cerrados o pesajes en los últimos ${p.rolling} días`}</div>
+      <div class="sub">Último pesaje usado: ${S.weights.length ? dLabel(S.weights.map(w => w.date).sort().at(-1)) : '—'} · ${h14.weighins ?? 0} días con pesaje</div></div>
+      <button class="s" data-a="refreshadj" aria-label="Recalcular con los datos nuevos">↻ Recalcular</button></div>`;
     if (d && p.changes.length) h += `<div class="chg">${p.changes.map(c => `<span>${esc(S.foods[c.foodId].name.split(/[,:(]/)[0].trim())} <b>${c.from}→${c.qty}${c.unit === 'u' ? '' : ' g'}</b></span>`).join('')}</div>`;
     h += `<details class="why"><summary>Por qué</summary>${why.map(w => `<div class="sub">${esc(w)}</div>`).join('')}${p.warnings.map(w => `<div class="sub" style="color:var(--warn)">${esc(w)}</div>`).join('')}</details>`;
     if (dec) h += `<div class="sub" style="margin-top:8px">Hoy: <b>${dec.decision === 'approved' ? 'aprobado' : 'rechazado'}</b>.</div>`;
@@ -873,6 +877,9 @@ document.addEventListener('click', async e => {
     case 'xdel': { const i = +el.dataset.i; await emit('SETTINGS', { savedExtras: (S.settings.savedExtras || []).filter((_, j) => j !== i) }); break; }
     case 'delx': await emit('EXTRA_DEL', { date: d, id: el.dataset.x }); break;
     case 'ctx': el.classList.toggle('on'); break;
+    // 1.6.50: recalcular la recomendación después de importar pesos (Withings / Apple Salud)
+    case 'refreshadj': { const before = recProp(T).deltaKcal; await reloadFromDB(); UI.proposal = null; render(); const after = recProp(T);
+      toast(`Recalculado · último pesaje ${S.weights.length ? dLabel(S.weights.map(w => w.date).sort().at(-1)) : '—'} · ${after.deltaKcal === before ? 'sin cambios' : (after.deltaKcal > 0 ? '+' : '') + after.deltaKcal + ' kcal'}`); break; }
     case 'recalc': { let p = recProp(T); if (!p.hist.calibrable) { const p7 = E.rollingProposal(S, T, 7); if (p7.hist.calibrable) { p7.why.unshift('Todavía no hay 14 días completos: se usaron los últimos 7.'); p = p7; } } UI.proposal = p; render(); break; }
     case 'calc': {
       const ws = el.dataset.w; const list = [];
@@ -1002,7 +1009,7 @@ document.addEventListener('change', async e => {
       if (S.weights.some(w => w.date === date && Math.abs(w.kg - kg) < 0.005)) { dup++; continue; }
       list.push(['WEIGHT', { id: uid(), date, kg, fatPct: fm > 0 ? E.round(fm / kg * 100, 1) : null, source: 'withings_body_smart', raw: ln }]); }
     await emitMany(list);
-    toast(list.length ? `${list.length} mediciones importadas` : bad && !dup ? 'No pude leer ninguna fila: mandá el archivo para revisarlo' : `0 nuevas: las ${dup} ya estaban. Último pesaje del archivo: ${last || '—'}${last && last < todayStr() ? ' (todavía no trae el de hoy)' : ''}`);
+    UI.proposal = null; toast(list.length ? `${list.length} mediciones importadas` : bad && !dup ? 'No pude leer ninguna fila: mandá el archivo para revisarlo' : `0 nuevas: las ${dup} ya estaban. Último pesaje del archivo: ${last || '—'}${last && last < todayStr() ? ' (todavía no trae el de hoy)' : ''}`);
   }
 });
 
