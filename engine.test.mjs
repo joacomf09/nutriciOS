@@ -318,4 +318,26 @@ t('armar el resto: sin relleno devuelve solo el efecto de cada carbo; sin cupo n
   const b = E.solveRest(F, { remaining: 300, protein: { foodId: 'filetemarinado', qty: 250 }, carb: { foodId: 'pasta', min: 100, max: 100 }, filler: { foodId: 'pestofresco' } });
   assert.equal(b.options[0].fillerG, 0); assert.ok(b.options[0].diff > 0);
 });
+t('1.6.49: la salsa de tomate de la cena sigue a la pasta al ajustar el plan (subir y bajar)', () => {
+  const F = E.DEFAULT_FOODS;
+  const meals = [
+    { id: 'almuerzo', name: 'Almuerzo', items: [{ foodId: 'pollo', qty: 300, unit: 'g', role: 'fixed' }, { foodId: 'arroz', qty: 90, unit: 'g', role: 'carb', min: 40, max: 160, step: 10 }] },
+    { id: 'cena', name: 'Cena', items: [{ foodId: 'carne', qty: 250, unit: 'g', role: 'fixed' }, { foodId: 'pasta', qty: 90, unit: 'g', role: 'carb', min: 40, max: 160, step: 10 }, { foodId: 'tomate', qty: 100, unit: 'g', role: 'fixed' }] }];
+  for (const d of [150, -150, 0]) {
+    const r = E.adjustMeals(F, meals, d), c = r.meals.find(m => m.id === 'cena').items;
+    assert.equal(c.find(i => i.foodId === 'tomate').qty, c.find(i => i.foodId === 'pasta').qty, 'delta ' + d);
+    assert.ok(r.changes.some(x => x.foodId === 'tomate'), 'el cambio de salsa figura en la propuesta, delta ' + d);
+    const before = E.mealsTotal(F, meals).kcal, after = E.mealsTotal(F, r.meals).kcal;
+    assert.ok(Math.abs(after - before - d) <= 60, `kcal movidas ${E.round(after - before)} vs pedidas ${d}`);
+  }
+  assert.equal(meals[1].items[2].qty, 100, 'no muta el plan original');
+});
+t('1.6.49: syncSauce y compensación de panqueques bajan la salsa con la pasta; sin salsa no toca nada', () => {
+  const it = [{ foodId: 'pasta', qty: 80, unit: 'g', role: 'carb' }, { foodId: 'tomate', qty: 100, unit: 'g', role: 'fixed' }];
+  assert.equal(E.syncSauce(it), true); assert.equal(it[1].qty, 80); assert.equal(E.syncSauce(it), false);
+  const r = E.compensateDinner(E.DEFAULT_FOODS, [{ foodId: 'carne', qty: 250, unit: 'g', role: 'fixed', choices: ['carne'] }, { foodId: 'pasta', qty: 100, unit: 'g', role: 'carb' }, { foodId: 'tomate', qty: 100, unit: 'g', role: 'fixed' }], 200);
+  assert.equal(r.items[2].qty, r.items[1].qty); assert.ok(r.items[1].qty < 100);
+  const sin = [{ foodId: 'arroz', qty: 90, unit: 'g', role: 'carb' }, { foodId: 'tomate', qty: 100, unit: 'g', role: 'fixed' }];
+  assert.equal(E.syncSauce(sin), false); assert.equal(sin[1].qty, 100);
+});
 console.log(`\n${n} pruebas OK`);

@@ -480,7 +480,11 @@ export function adjustMeals(foods, meals, deltaKcal) {
   let pre = deltaKcal;
   { const eq0 = equalizeCarbs(foods, m2);
     if (eq0) { pre -= eq0.diff; const a = eq0.get('almuerzo'), c = eq0.get('cena');
-      const k10 = (itemMacros(foods, { ...a, qty: 100 }).kcal + itemMacros(foods, { ...c, qty: 100 }).kcal) / 10;
+      // 1.6.49: la salsa de tomate de la cena va en la misma cantidad que la pasta; entra en cada paso de 10 g
+      const cenaItems = m2.find(m => m.id === 'cena')?.items || [], sx = sauceOf(cenaItems);
+      if (sx) { const d0 = sx.c.qty - sx.s.qty; pre -= d0 * itemMacros(foods, { ...sx.s, qty: 1 }).kcal; sx.s.qty = sx.c.qty; }
+      const s10 = sx ? itemMacros(foods, { ...sx.s, qty: 10 }).kcal : 0;
+      const k10 = (itemMacros(foods, { ...a, qty: 100 }).kcal + itemMacros(foods, { ...c, qty: 100 }).kcal) / 10 + s10;
       const lo = Math.max(a.min ?? 0, c.min ?? 0), hi = Math.min(a.max ?? 999, c.max ?? 999);
       if (pre > 0) {
         // 1.6.23: al SUBIR se reparte de a 10 g en ronda: avena del pre → dextrosa del intra → arroz+pasta
@@ -488,12 +492,12 @@ export function adjustMeals(foods, meals, deltaKcal) {
         const dex = m2.find(m => m.id === 'intra')?.items.find(i => i.foodId === 'dextrosa' && i.qty > 0);
         const steps = [oat && { k: itemMacros(foods, { ...oat, qty: 10 }).kcal, go: () => { oat.qty += 10; } },
                        dex && { k: itemMacros(foods, { ...dex, qty: 10 }).kcal, go: () => { dex.qty += 10; } },
-                       { k: k10, ok: () => a.qty + 10 <= hi, go: () => { a.qty += 10; c.qty += 10; } }].filter(Boolean);
+                       { k: k10, ok: () => a.qty + 10 <= hi, go: () => { a.qty += 10; c.qty += 10; if (sx) sx.s.qty = c.qty; } }].filter(Boolean);
         for (let r = 0, guard = 0; guard < 60; guard++, r++) { const st = steps[r % steps.length]; if (pre < st.k / 2) { if (steps.every(x => pre < x.k / 2)) break; continue; }
           if (st.ok && !st.ok()) continue; st.go(); pre -= st.k; }
       } else {
         const n = Math.round(pre / k10), x = Math.max(lo, Math.min(hi, a.qty + 10 * n));
-        pre -= (x - a.qty) / 10 * k10; a.qty = x; c.qty = x; } } }
+        pre -= (x - a.qty) / 10 * k10; a.qty = x; c.qty = x; if (sx) sx.s.qty = x; } } }
   const pairIds = new Set(['almuerzo', 'cena']);
   let r = Math.abs(pre) > 60 ? distribute(foods, m2, pre, ['carb', 'boost'], m => !pairIds.has(m.id)) : { changes: [], remaining: pre };
   const all = [...r.changes]; let remaining = r.remaining; let usedNego = false;
@@ -511,10 +515,19 @@ export function adjustMeals(foods, meals, deltaKcal) {
   // 1.6.14: almuerzo y cena con la misma cantidad de carbo (arroz = pasta), conservando sus kcal, en pasos de 10 g
   for (const [mid, fid] of [['pre', 'avena'], ['intra', 'dextrosa']]) { const it = m2.find(m => m.id === mid)?.items.find(i => i.foodId === fid), o = meals.find(m => m.id === mid)?.items.find(i => i.foodId === fid);
     if (it && o && it.qty !== o.qty && !all.some(c => c.mealId === mid && c.foodId === fid)) all.unshift({ mealId: mid, foodId: fid, unit: it.unit, from: o.qty, qty: it.qty }); }
+  { const it = sauceOf(m2.find(m => m.id === 'cena')?.items || [])?.s, o = meals.find(m => m.id === 'cena')?.items.find(i => it && i.foodId === it.foodId);
+    if (it && o && o.qty !== it.qty) all.unshift({ mealId: 'cena', foodId: it.foodId, unit: it.unit, from: o.qty, qty: it.qty }); }
   for (const id of pairIds) { const it = m2.find(m => m.id === id)?.items.find(i => i.role === 'carb' && i.unit === 'g'); const o = meals.find(m => m.id === id)?.items.find(i => i.role === 'carb' && i.unit === 'g');
     if (it && o && o.qty !== it.qty) all.unshift({ mealId: id, foodId: it.foodId, unit: it.unit, from: o.qty, qty: it.qty }); }
   return { meals: m2, changes: all, remaining: round(remaining), leverExhausted: Math.abs(remaining) > 60, usedNego };
 }
+// 1.6.49 (pedido del 13-dic): salsa de tomate en proporción 1:1 con la pasta (mismos gramos)
+const PASTA_IDS = new Set(['pasta', 'fusilli']), SAUCE_IDS = new Set(['tomate', 'tomateart']);
+export function sauceOf(items) {
+  const c = items.find(i => i.role === 'carb' && PASTA_IDS.has(i.foodId) && i.qty > 0), sc = items.find(i => SAUCE_IDS.has(i.foodId) && i.qty > 0);
+  return c && sc ? { c, s: sc } : null;
+}
+export function syncSauce(items) { const x = sauceOf(items); if (!x || x.s.qty === x.c.qty) return false; x.s.qty = x.c.qty; return true; }
 export function equalizeCarbs(foods, meals) {
   const a = meals.find(m => m.id === 'almuerzo')?.items.find(i => i.role === 'carb' && i.unit === 'g');
   const c = meals.find(m => m.id === 'cena')?.items.find(i => i.role === 'carb' && i.unit === 'g');
@@ -784,7 +797,8 @@ export function compensateDinner(foods, dinnerItems, extraKcal) {
   const prot = items.find(i => i.unit === 'g' && i.choices && i.role !== 'carb' && i.qty > 0);
   const carb = items.find(i => i.role === 'carb' && i.qty > 0);
   const k10 = it => itemMacros(foods, { ...it, qty: 10 }).kcal;
+  const sx = sauceOf(items), kk = it => k10(it) + (sx && it === sx.c ? k10(sx.s) : 0); // 1.6.49: la salsa baja con la pasta
   for (const [it, min] of [[carb, 40]]) { if (!it) continue; // la proteína es fija: solo se mueve el carbo
-    while (rem > k10(it) / 2 && it.qty - 10 >= min) { it.qty -= 10; rem -= k10(it); } }
+    while (rem > kk(it) / 2 && it.qty - 10 >= min) { rem -= kk(it); it.qty -= 10; if (sx && it === sx.c) sx.s.qty = it.qty; } }
   return { items, removed: round(extraKcal - rem) };
 }

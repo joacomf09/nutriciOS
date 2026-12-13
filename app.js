@@ -1,5 +1,5 @@
 import * as E from './engine.js';
-export const APP_VERSION = '1.6.48';
+export const APP_VERSION = '1.6.49';
 // ---------- actualización: compara con version.json publicado ----------
 const UPD = { latest: null, checking: false, dismissed: null };
 async function checkUpdate(manual = false) {
@@ -282,7 +282,15 @@ async function savePancake(d, T, items) {
     else if (auto) list.push(['MEAL_RESET', { date: d, mealId: 'cena' }]); }
   await emitMany(list); return msg;
 }
-document.addEventListener('input', e => { if (e.target.matches('.items [data-f]')) liveHint(e.target.closest('[data-meal]')); });
+// 1.6.49: en Modificar, al cambiar los gramos de pasta la salsa de tomate de esa comida toma el mismo valor
+function syncSauceRow(card, qtyInput) {
+  if (!card || !qtyInput) return; const row = qtyInput.closest('.swipe') || qtyInput.closest('.it'); if (!row) return;
+  const m = (UI.day ? E.dayView(S, UI.day, todayStr()) : null)?.meals.find(x => x.id === card.dataset.meal); if (!m) return;
+  const fidOf = r => { const sel = r.querySelector('[data-f="food"]'); return sel ? sel.value : m.actualItems[+r.dataset.i]?.foodId; };
+  if (!['pasta', 'fusilli'].includes(fidOf(row))) return;
+  const v = qtyInput.value; card.querySelectorAll('.swipe').forEach(r => { if (r === row || r.classList.contains('gone')) return; if (['tomate', 'tomateart'].includes(fidOf(r))) { const q = r.querySelector('[data-f="qty"]'); if (q && +String(q.value).replace(',', '.') > 0) q.value = v; } });
+}
+document.addEventListener('input', e => { if (e.target.matches('.items [data-f]')) { if (e.target.matches('[data-f="qty"]')) syncSauceRow(e.target.closest('[data-meal]'), e.target); liveHint(e.target.closest('[data-meal]')); } });
 
 // ---------- estimado del próximo lunes (1.5.36) ----------
 function liveBlock(T, full) {
@@ -813,7 +821,7 @@ document.addEventListener('click', async e => {
       const items = panelItems(card, m), h = E.lastMealCarbHint(S, d, T, { asPending: m.id, items: items.filter(it => it.qty > 0) }); if (!h || !h.adds) break;
       h.items.forEach(x => { const i = items.findIndex(it => it.foodId === x.foodId), inp = i >= 0 && card.querySelector(`[data-f="qty"][data-i="${i}"]`); if (inp) inp.value = E.round((items[i].qty || 0) + x.dq, 2); });
       liveHint(card); break; }
-    case 'stp': { const inp = el.closest('.it').querySelector('input'); inp.value = Math.max(0, E.round((parseFloat(String(inp.value).replace(',', '.')) || 0) + parseFloat(el.dataset.s), 2)); { const card = el.closest('[data-meal]'); if (card?.dataset.meal === 'pre') { const m = dv().meals.find(x => x.id === 'pre');
+    case 'stp': { const inp = el.closest('.it').querySelector('input'); inp.value = Math.max(0, E.round((parseFloat(String(inp.value).replace(',', '.')) || 0) + parseFloat(el.dataset.s), 2)); syncSauceRow(el.closest('[data-meal]'), inp); { const card = el.closest('[data-meal]'); if (card?.dataset.meal === 'pre') { const m = dv().meals.find(x => x.id === 'pre');
         const fidAt = k => { const r = card.querySelector(`.swipe[data-i="${k}"]`); const s2 = r?.querySelector('[data-f="food"]'); return s2 ? s2.value : m.actualItems[k]?.foodId; };
         const live = k => { const r = card.querySelector(`.swipe[data-i="${k}"]`); return r && !r.classList.contains('gone'); };
         const idx = m.actualItems.map((_, k) => k);
@@ -1230,6 +1238,14 @@ async function migrate() {
         de.items = de.items.map(i => i.foodId === 'vollkorn' ? { foodId: 'pan5s', qty: 2, unit: 'u', role: 'fixed' } : i);
         list.push(['VERSION', { id: 'v' + (S.versions.length + list.length + 1), effectiveFrom: d, meals, reason: 'Desayuno: pan 5 semillas Hacendado otra vez por defecto, 2 rebanadas de 40 g (80 g)' }]); } }
     list.push(['SETTINGS', { mig1648: true }]);
+    await emitMany(list);
+  }
+  // 1.6.49 (pedido del 13-dic): salsa de tomate de la cena = mismos gramos que la pasta, hoy y versiones futuras
+  if (!S.settings.mig1649) {
+    const list = [], dates = [...new Set([T, ...S.versions.filter(v => v.effectiveFrom > T).map(v => v.effectiveFrom)])];
+    for (const d of dates) { const meals = JSON.parse(JSON.stringify(E.versionAt(S, d).meals)); const c = meals.find(m => m.id === 'cena');
+      if (c && E.syncSauce(c.items)) list.push(['VERSION', { id: 'v' + (S.versions.length + list.length + 1), effectiveFrom: d, meals, reason: 'Salsa de tomate de la cena en los mismos gramos que la pasta' }]); }
+    list.push(['SETTINGS', { mig1649: true }]);
     await emitMany(list);
   }
   // 1.6.4: aceite de oliva por defecto 3 g en toda comida que lo lleve (pedido del usuario el 20-10, "de ahora en más": hoy y versiones futuras)
