@@ -1,5 +1,5 @@
 import * as E from './engine.js';
-export const APP_VERSION = '1.6.53';
+export const APP_VERSION = '1.6.54';
 // ---------- actualización: compara con version.json publicado ----------
 const UPD = { latest: null, checking: false, dismissed: null };
 async function checkUpdate(manual = false) {
@@ -500,7 +500,13 @@ function vHoy(T) {
   const hintTxt = x => x.dq > 0 ? `↑ +${E.round(x.dq)}${x.unit === 'u' ? '' : ' g'} para llegar a la meta (+${r0(x.kcal)} kcal)` : x.dq < 0 ? `↓ −${E.round(-x.dq)}${x.unit === 'u' ? '' : ' g'} para no pasarte (−${r0(-x.kcal)} kcal)` : x.atLimit === 'max' ? 'ya al máximo' : x.atLimit === 'min' ? 'ya al mínimo' : '';
   const addLines = () => hint?.adds ? hint.items.map(x => `<div class="chint">＋ añadir ${E.round(x.dq, 2)}${addUnit(x)} ${esc(S.foods[x.foodId].name.split(',')[0].toLowerCase())} para llegar a la meta (+${r0(x.kcal)} kcal)</div>`).join('') : '';
   const hintFor = (m, foodId) => { if (!hint || hint.mealId !== m.id || hint.adds) return ''; const x = hint.items.find(y => y.foodId === foodId); const t = x && hintTxt(x); return t ? `<div class="chint">${t}</div>` : ''; };
-  const hintRest = () => addLines() + (Math.abs(hint.remaining) > 50 ? `<div class="chint">${hint.dir > 0 ? `Quedan ${r0(hint.remaining)} kcal que el carbo no cubre.` : `Quedan ${r0(-hint.remaining)} kcal sobre la meta que el carbo no compensa.`}</div>` : '');
+  // 1.6.54: si aun sin carbos te pasás, consejo de proteína (la proteína no se recorta)
+  const nm = id => esc((S.foods[id]?.name || id).split(/[,:(]/)[0].trim().toLowerCase());
+  const overTxt = o => { const prot = o.protItems.map(i => `${E.round(i.qty)}${i.unit === 'u' ? '' : ' g'} de ${nm(i.foodId)}`).join(' + '), rest = o.restItems.length ? ` Sacá ${o.restItems.map(nm).join(', ')} (−${r0(o.restKcal)} kcal).` : '';
+    if (!o.protItems.length) return `Aun sin carbos te pasás ${r0(-hint.remaining)} kcal: podés saltear esta comida.`;
+    return o.eatProtein ? `Aun sin carbos te pasás. Te faltan ~${r0(o.proteinShort)} g de proteína: comé igual ${prot} (${r0(o.protG)} g de proteína; quedás ${o.overIfProtein > 0 ? '+' + r0(o.overIfProtein) + ' kcal sobre la meta, la semana lo absorbe' : 'dentro de la meta'}).${rest}`
+      : `Aun sin carbos te pasás y la proteína del día ya está cubierta: podés saltear esta comida, o comer solo ${prot} (${o.overIfProtein > 0 ? '+' + r0(o.overIfProtein) : r0(o.overIfProtein)} kcal sobre la meta).`; };
+  const hintRest = () => addLines() + (hint.over ? `<div class="chint">${overTxt(hint.over)}</div>` : Math.abs(hint.remaining) > 50 ? `<div class="chint">${hint.dir > 0 ? `Quedan ${r0(hint.remaining)} kcal que el carbo no cubre.` : `Quedan ${r0(-hint.remaining)} kcal sobre la meta que el carbo no compensa.`}</div>` : '');
   // Marcadas arriba, en el orden en que se marcaron; pendientes abajo, en el orden del plan.
   const ordered = [...dv.meals.filter(m => m.markedOrd != null).sort((a, b) => a.markedOrd - b.markedOrd), ...dv.meals.filter(m => m.markedOrd == null)];
   for (const m of ordered) {
@@ -512,7 +518,7 @@ function vHoy(T) {
     h += `<div class="card${m.status === 'skipped' ? ' skipd' : ''}" data-meal="${m.id}"><div class="meal"><div class="chk ${off ? 'off' : ''}" data-a="toggle" data-m="${m.id}">${off ? '' : '✓'}</div>
       <div class="grow"><div class="row sp"><h3>${esc(m.name)}</h3><span class="num sub">${r0(off ? m.plannedTot.kcal : m.actualTot.kcal)} kcal</span></div>
       ${hint && hint.mealId === m.id && !open
-        ? `<div class="sub">${m.actualItems.filter(it => it.qty > 0).map(it => `<div>${qtyLabel(it)} ${esc(S.foods[it.foodId]?.name.split(',')[0].toLowerCase())}</div>${it.role === 'carb' ? hintFor(m, it.foodId) : ''}`).join('')}${hintRest()}</div>`
+        ? `<div class="sub">${m.actualItems.filter(it => it.qty > 0).map(it => `<div>${qtyLabel(it)} ${esc(S.foods[it.foodId]?.name.split(',')[0].toLowerCase())}</div>${it.role === 'carb' || ['tomate', 'tomateart'].includes(it.foodId) ? hintFor(m, it.foodId) : ''}`).join('')}${hintRest()}</div>`
         : `<div class="sub">${m.actualItems.filter(it => it.qty > 0).map(it => `${qtyLabel(it)} ${esc(S.foods[it.foodId]?.name.split(',')[0].toLowerCase())}`).join(' · ')}</div>`}<div class="row sp" style="margin-top:6px"><span class="row" style="gap:6px">${tag}${cdn}</span><button class="mod" data-a="openm" data-m="${m.id}">${open ? 'Cerrar' : 'Modificar'}</button></div></div></div>`;
     if (open) {
       const dr = UI.draft[d + m.id], drok = dr && dr.n === m.actualItems.length;

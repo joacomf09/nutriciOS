@@ -152,10 +152,13 @@ t('pista carbos: me pasé → ↓ pasta, sin bajar del mínimo', () => {
   assert.ok(Math.abs(h.covered - h.delta) <= stepK / 2 + 1);
 });
 const withPasta = q => ({ type: 'VERSION', payload: { id: 'v2', effectiveFrom: '2026-10-12', meals: E.DEFAULT_MEALS.map(m => m.id !== 'cena' ? m : { ...m, items: m.items.map(i => i.foodId === 'pasta' ? { ...i, qty: q } : i) }) } });
-t('pista carbos: pasta en el mínimo y me pasé → "min", sin cambio', () => {
+t('pista carbos (1.6.54): me pasé → la pasta puede bajar hasta 0; ya en 0 → "min", sin cambio', () => {
   const ev = [init(), withPasta(40), ...prev4.map(mealId => ({ type: 'MEAL_SET', payload: { date: D, mealId, status: 'confirmed' } })), { type: 'EXTRA', payload: { date: D, id: 'x1', name: 'x', kcal: 300, p: 0, c: 0, f: 0 } }];
   const h = E.lastMealCarbHint(E.replay(ev), D, D);
-  assert.equal(h.items[0].dq, 0); assert.equal(h.items[0].atLimit, 'min'); assert.equal(h.covered, 0);
+  assert.equal(h.items[0].dq, -40); assert.equal(h.items[0].qty, 0); assert.ok(h.covered < 0);
+  const ev0 = [init(), withPasta(0), ...prev4.map(mealId => ({ type: 'MEAL_SET', payload: { date: D, mealId, status: 'confirmed' } })), { type: 'EXTRA', payload: { date: D, id: 'x1', name: 'x', kcal: 300, p: 0, c: 0, f: 0 } }];
+  const h0 = E.lastMealCarbHint(E.replay(ev0), D, D);
+  assert.ok(!h0 || h0.items.every(x => x.dq === 0));
 });
 t('pista carbos: pasta en el máximo y me falta → "max"', () => {
   const ev = [init(), withPasta(160), ...['desayuno', 'post'].map(mealId => ({ type: 'MEAL_SET', payload: { date: D, mealId, status: 'confirmed' } })), ...['almuerzo', 'merienda'].map(mealId => ({ type: 'MEAL_SET', payload: { date: D, mealId, status: 'skipped' } }))];
@@ -350,5 +353,19 @@ t('glucógeno 1.6.51: un salto en los primeros días de la ventana se corrige y 
   assert.ok(Math.abs(h.slopeWeek) < 0.05, `pendiente corregida ${h.slopeWeek}`);
   const h21 = E.rollingProposal(s, T, 21).hist;
   assert.equal(h21.carbJump.date, E.addDays(start, 1), 'la ventana de 21 días ve el mismo salto');
+});
+t('1.6.54: cena con pasta+salsa y me pasé mucho → pasta y salsa a 0 juntas; aviso de proteína según lo que falte', () => {
+  const cena = { id: 'cena', name: 'Cena', items: [{ foodId: 'carne', qty: 250, unit: 'g', role: 'fixed', choices: ['carne', 'pollo'] }, { foodId: 'pasta', qty: 80, unit: 'g', role: 'carb', min: 40, max: 160, step: 10 }, { foodId: 'tomate', qty: 80, unit: 'g', role: 'fixed' }, { foodId: 'jugomerc', qty: 100, unit: 'g', role: 'fixed' }] };
+  const meals = E.DEFAULT_MEALS.filter(m => m.id !== 'cena').concat([cena]);
+  const others = meals.filter(m => m.id !== 'cena').map(m => m.id);
+  const mk = extra => E.replay([init(), { type: 'VERSION', payload: { id: 'v9', effectiveFrom: '2026-10-12', meals } }, ...others.map(mealId => ({ type: 'MEAL_SET', payload: { date: D, mealId, status: 'confirmed' } })), { type: 'EXTRA', payload: { date: D, id: 'x1', name: 'dulces', kcal: extra, p: 0, c: 0, f: 0 } }]);
+  const h = E.lastMealCarbHint(mk(900), D, D);
+  const pa = h.items.find(x => x.foodId === 'pasta'), to = h.items.find(x => x.foodId === 'tomate');
+  assert.equal(pa.qty, 0); assert.equal(to.qty, 0, 'la salsa baja con la pasta');
+  assert.ok(h.over, 'aún te pasás sin carbos → hay consejo'); assert.ok(h.over.protG > 40); assert.ok(h.over.restItems.includes('jugomerc'));
+  assert.equal(typeof h.over.eatProtein, 'boolean');
+  const s2 = mk(150), h2 = E.lastMealCarbHint(s2, D, D);   // exceso chico: alcanza con bajar algo de pasta (y su salsa)
+  const p2 = h2.items.find(x => x.foodId === 'pasta'), t2 = h2.items.find(x => x.foodId === 'tomate');
+  assert.ok(p2.qty > 0 && p2.qty < 80); assert.equal(t2.qty, p2.qty); assert.ok(!h2.over);
 });
 console.log(`\n${n} pruebas OK`);

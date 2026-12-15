@@ -326,7 +326,7 @@ export function lastMealCarbHint(state, date, today, opts = {}) {
       const wasEaten = ['confirmed', 'edited', 'replaced'].includes(m0.status);
       const items = (opts.items || m0.actualItems).filter(it => it.qty > 0);
       const meals = dv0.meals.map(m => m.id !== m0.id ? m : { ...m, status: 'pending', planned: items, plannedTot: sumItems(state.foods, items) });
-      const ec = wasEaten ? { kcal: dv0.eatenConfirmed.kcal - m0.actualTot.kcal } : { kcal: dv0.eatenConfirmed.kcal };
+      const ec = wasEaten ? { kcal: dv0.eatenConfirmed.kcal - m0.actualTot.kcal, p: (dv0.eatenConfirmed.p || 0) - (m0.actualTot.p || 0) } : { kcal: dv0.eatenConfirmed.kcal, p: dv0.eatenConfirmed.p || 0 };
       dv = { ...dv0, meals, eatenConfirmed: ec };
     }
   }
@@ -375,9 +375,16 @@ export function lastMealCarbHint(state, date, today, opts = {}) {
     const covered = add.reduce((a, x) => a + x.kcal, 0);
     return { mealId: last.id, delta, dir: 1, projected: round(projected), target: round(dv.target.kcal), items: add, adds: true, covered: round(covered), remaining: round(delta - covered) };
   }
-  const carbs = last.planned.filter(it => it.role === 'carb' && it.qty > 0);
   const dir = Math.sign(delta);
-  const r = distribute(state.foods, [{ id: last.id, items: carbs }], delta, ['carb']);
+  // 1.6.54 (pedido del 15-dic): al SOBRAR, el carbo de la última comida puede bajar hasta 0 (pasos de 10 g),
+  // la salsa de tomate baja con la pasta (regla 1:1) y la proteína nunca se toca.
+  const sx = sauceOf(last.planned);
+  const carbs = last.planned.filter(it => it.role === 'carb' && it.qty > 0).map(it => dir < 0 ? { ...it, min: 0, step: it.unit === 'g' ? 10 : (it.step || 1) } : it);
+  const s10 = sx ? itemMacros(state.foods, { ...sx.s, qty: 10 }).kcal : 0;
+  // con salsa, cada paso de 10 g de pasta cuesta también 10 g de salsa: se reparte sobre un delta "sin salsa"
+  const kP10 = sx ? itemMacros(state.foods, { ...sx.c, qty: 10 }).kcal : 0;
+  const delta2 = sx && dir < 0 ? delta * (kP10 / (kP10 + s10)) : delta;
+  const r = distribute(state.foods, [{ id: last.id, items: carbs }], delta2, ['carb']);
   const items = carbs.map(it => {
     const ch = r.changes.find(c => c.foodId === it.foodId);
     const qty = ch ? ch.qty : it.qty, dq = round(qty - it.qty, 2);
@@ -385,8 +392,20 @@ export function lastMealCarbHint(state, date, today, opts = {}) {
     const atLimit = dq === 0 ? (dir > 0 && it.qty >= (it.max ?? Infinity) ? 'max' : dir < 0 && it.qty <= (it.min ?? 0) ? 'min' : null) : null;
     return { foodId: it.foodId, unit: it.unit, from: it.qty, qty, dq, kcal, atLimit };
   });
+  if (sx) { const pc = items.find(x => x.foodId === sx.c.foodId); if (pc && pc.dq) { const q = Math.max(0, sx.s.qty + pc.dq); items.push({ foodId: sx.s.foodId, unit: sx.s.unit, from: sx.s.qty, qty: q, dq: round(q - sx.s.qty, 2), kcal: round(itemMacros(state.foods, { ...sx.s, qty: q - sx.s.qty }).kcal), atLimit: null, sauce: true }); } }
   const covered = items.reduce((a, x) => a + x.kcal, 0);
-  return { mealId: last.id, delta, dir, projected: round(projected), target: round(dv.target.kcal), items, covered: round(covered), remaining: round(delta - covered) };
+  const out = { mealId: last.id, delta, dir, projected: round(projected), target: round(dv.target.kcal), items, covered: round(covered), remaining: round(delta - covered) };
+  // Si aun sin carbos te pasás: ¿te falta proteína? → comer igual la parte proteica; si no, se puede saltear.
+  if (dir < 0 && out.remaining < -P.redistTol) {
+    const isProt = it => it.role !== 'carb' && (state.foods[it.foodId]?.prot || (it.choices && it.unit === 'g')) && it.qty > 0;
+    const prot = last.planned.filter(isProt), rest = last.planned.filter(it => it.qty > 0 && !isProt(it) && it.role !== 'carb' && !(sx && it === sx.s));
+    const pT = sumItems(state.foods, prot), rT = sumItems(state.foods, rest);
+    const projP = (dv.eatenConfirmed.p || 0) + pending.filter(m => m.id !== last.id).reduce((a, m) => a + (m.plannedTot.p || 0), 0);
+    const tP = dv.target.p || 0, short = round(tP - projP);
+    out.over = { protG: round(pT.p), protKcal: round(pT.kcal), protItems: prot.map(it => ({ foodId: it.foodId, qty: it.qty, unit: it.unit })), restKcal: round(rT.kcal), restItems: rest.map(it => it.foodId),
+      proteinShort: short > 0 ? short : 0, eatProtein: short >= 15, overIfProtein: round(dv.eatenConfirmed.kcal + pending.filter(m => m.id !== last.id).reduce((a, m) => a + m.plannedTot.kcal, 0) + pT.kcal - dv.target.kcal) };
+  }
+  return out;
 }
 
 // ---------- peso: tendencia robusta ----------
