@@ -111,7 +111,7 @@ export const DEFAULT_MEALS = [
 
 export const DEFAULT_SETTINGS = {
   startDate: '2026-10-12',
-  heightCm: 183, birthDate: '1991-07-15', sex: 'M',
+  heightCm: null, birthDate: null, sex: 'M', // datos personales: solo en el teléfono (evento INIT/SETTINGS), nunca en el repo
   phases: [ { from: '2026-10-12', phase: 'volumen' }, { from: '2026-12-07', phase: 'mantenimiento' } ],
   tdee0: 2600, tdeeCi0: 300,
   fatBaseline: null,           // si null: mediana de lecturas previas al inicio
@@ -434,6 +434,7 @@ export function weightTrend(state, endDate, excludeFrom = null) {
 
 // ---------- BMR ----------
 export function bmrMifflin(settings, kg, date) {
+  if (settings.heightCm == null || !settings.birthDate) return null;
   const age = (toDate(date) - toDate(settings.birthDate)) / (365.25 * 864e5);
   return 10 * kg + 6.25 * settings.heightCm - 5 * age + (settings.sex === 'M' ? 5 : -161);
 }
@@ -775,7 +776,7 @@ export function exportForAI(state, today) {
   const fat = fatStatus(state);
   const plan = v.meals.map(m => `- ${m.name}: ` + m.items.filter(it => it.qty > 0).map(it => `${it.qty}${it.unit === 'u' ? ' ' + (state.foods[it.foodId].unitName || 'u') : ' g'} ${state.foods[it.foodId].name}`).join(', ')).join('\n');
   const prompt = `Sos mi analista de nutrición deportiva. Abajo van los datos de mi app NutriciOS (motor ${CALC_VERSION}).
-Contexto: hombre, ${S.heightCm} cm, fase actual ${PHASE_LABEL[phaseAt(S, today)]}. Calendario de fases: ${S.phases.map(p => p.from + ' ' + PHASE_LABEL[p.phase]).join(' → ')}.
+Contexto: hombre${S.heightCm ? `, ${S.heightCm} cm` : ''}, fase actual ${PHASE_LABEL[phaseAt(S, today)]}. Calendario de fases: ${S.phases.map(p => p.from + ' ' + PHASE_LABEL[p.phase]).join(' → ')}.
 Reglas de mi app: el gasto se estima con ingesta confirmada + tendencia de peso (WHOOP solo como contexto); la grasa de Withings solo decide la fase (límite de salida +${S.exitFatPoints} puntos); la proteína de carnes/pescado/pollo es fija; la palanca son carbohidratos y luego huevos/whey; cambios semanales de ±${S.params.stepCap} kcal con banda muerta de ${S.params.deadband}.
 Plan vigente (${round(tot.kcal)} kcal, P ${round(tot.p)} / C ${round(tot.c)} / G ${round(tot.f)}):
 ${plan}
